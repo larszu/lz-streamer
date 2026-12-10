@@ -1,5 +1,10 @@
 # lz-streamer
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/betrieb-dark.png">
+  <img src="docs/screenshots/betrieb.png" alt="lz-streamer: Seite Betrieb mit laufendem Kanal (Testbild, Hardware-Encoder, SRT-Listener)" width="100%">
+</picture>
+
 A single-channel SRT video encoder/decoder in Rust + GStreamer with a one-screen web UI. Hardware encoders first (VideoToolbox, NVENC, VA-API/QSV), x264/x265 as fallback, standby picture on signal loss without dropping the output, and a supervisor that restarts the channel process. Decoder role uses the same binary.*
 
 Eigener Video-Encoder und -Decoder: **Eingang → Encoder → SRT** (dazu optional RTMP), bedient über eine Weboberfläche auf einem Bildschirm. Dieselbe Software empfängt auch: **SRT → Decoder → DeckLink-Ausgang oder Fenster**.
