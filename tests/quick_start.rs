@@ -58,6 +58,16 @@ async fn start_rejects_missing_key_and_runs_local_encoder() {
         StatusCode::BAD_REQUEST
     );
     assert!(!sup.snapshot().await.running);
+    // A masked GET followed by repeated saves must keep the original destination.
+    cfg.encoder.rtmp.url.push_str("/demo-only-test-key");
+    let original = cfg.encoder.rtmp.url.clone();
+    assert!(put(&cfg).await.unwrap().status().is_success());
+    lz_streamer::relay::mask_config(&mut cfg);
+    assert!(!cfg.encoder.rtmp.url.contains("demo-only"));
+    for _ in 0..2 {
+        assert!(put(&cfg).await.unwrap().status().is_success());
+        assert_eq!(sup.config().await.encoder.rtmp.url, original);
+    }
     cfg.encoder.rtmp.skip_srt = true;
     cfg.encoder.rtmp.local_test = true;
     cfg.encoder.video.fps = 30;

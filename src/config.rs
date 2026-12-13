@@ -264,6 +264,7 @@ pub enum Codec {
     #[default]
     H264,
     H265,
+    Av1,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -1187,10 +1188,10 @@ impl Config {
                     h.push(warn("RTMP ist eingeschaltet, aber ohne Ziel-URL – RTMP bleibt aus."));
                 }
                 if e.rtmp.enabled && e.rtmp.portrait && !crate::portrait::active(e) {
-                    h.push(warn("9:16 bleibt aus. Zwei verschiedene vollständige RTMP(S)-Ziele und H.264 in 16:9, SDR, 8 Bit progressiv wählen."));
+                    h.push(warn("9:16 bleibt aus. Zwei verschiedene vollständige RTMP(S)-Ziele und Bild in 16:9, SDR, 8 Bit progressiv wählen."));
                 }
-                if e.rtmp.enabled && e.video.codec == Codec::H265 {
-                    h.push(warn("RTMP überträgt hier nur H.264 – bei H.265 bleibt RTMP aus."));
+                if e.rtmp.enabled && e.video.codec != Codec::H264 {
+                    h.push(info("Für HEVC und AV1 muss das Ziel Enhanced RTMP unterstützen."));
                 }
                 if e.standby.pattern == StandbyPattern::Image && e.standby.image_path.trim().is_empty() {
                     h.push(info("Kein Standbild gewählt – bei Signalverlust kommen Farbbalken."));

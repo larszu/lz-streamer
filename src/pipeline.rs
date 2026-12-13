@@ -325,8 +325,25 @@ pub struct EncoderParts<'a> {
     pub record: Option<&'a str>,
 }
 
+pub fn output_error(cfg: &EncoderConfig) -> Option<&'static str> {
+    let v = &cfg.video;
+    if v.codec == Codec::Av1 && (!rtmp_active(cfg) || !cfg.rtmp.skip_srt ||
+        cfg.record.enabled || cfg.outputs.iter().any(|o| o.enabled) || cfg.hls.enabled ||
+        cfg.rsp.enabled || cfg.anc.st2038 || cfg.anc.scte35 || cfg.captions.source != CaptionSource::Off ||
+        cfg.input.net.mode == crate::config::NetMode::Passthrough || v.chroma.ten_bit() || v.interlaced) {
+        return Some("AV1 benötigt den RTMP-Schnellstart ohne TS, Aufnahme, HLS oder eingebettete Untertitel und ein progressives 8-Bit-Bild.");
+    }
+    if rtmp_active(cfg) && v.codec == Codec::H265 && !crate::caps::element_available("eflvmux") {
+        return Some("Enhanced RTMP fehlt. H.264 wählen oder GStreamer mit eflvmux installieren.");
+    }
+    if rtmp_active(cfg) && cfg.rtmp.portrait && !crate::portrait::active(cfg) {
+        return Some("Hochformat benötigt zwei verschiedene Ziele und ein progressives SDR-Bild in 16:9 mit 8 Bit.");
+    }
+    None
+}
+
 pub fn rtmp_active(cfg: &EncoderConfig) -> bool {
-    cfg.rtmp.enabled && (cfg.rtmp.local_test || !cfg.rtmp.url.trim().is_empty()) && cfg.video.codec == Codec::H264
+    cfg.rtmp.enabled && (cfg.rtmp.local_test || !cfg.rtmp.url.trim().is_empty())
 }
 
 /// Komplette Encoder-Pipeline. Encoder-, SRT- und Pad-Eigenschaften werden
@@ -334,7 +351,8 @@ pub fn rtmp_active(cfg: &EncoderConfig) -> bool {
 /// GStreamer-Version jede Eigenschaft kennt.
 pub fn encoder_description(cfg: &EncoderConfig, parts: &EncoderParts) -> String {
     let timeout_ns = cfg.standby.timeout_ms as u64 * 1_000_000;
-    let parser = crate::caps::parser_for(cfg.video.codec);
+    let av1 = cfg.video.codec == Codec::Av1;
+    let parser = if av1 { "av1parse" } else if cfg.video.codec == Codec::H265 { "h265parse config-interval=-1" } else { "h264parse config-interval=-1" };
     let mut d = Vec::new();
 
     let has_cc = caption_branch(cfg).is_some();
@@ -359,7 +377,7 @@ pub fn encoder_description(cfg: &EncoderConfig, parts: &EncoderParts) -> String 
     // Halbbilder: je zwei Vollbilder → ein Bild mit zwei Halbbildern, oberes zuerst
     let il = interlace_chain(cfg);
     let enc_in = crate::caps::encoder_input(parts.encoder, cfg.video.chroma);
-    d.push(format!("{enc_src}{il} ! {enc_in}{} name=venc ! {pcaps}{parser} config-interval=-1{inserter} ! tee name=ve", parts.encoder));
+    d.push(format!("{enc_src}{il} ! {enc_in}{} name=venc ! {pcaps}{parser}{inserter} ! tee name=ve", parts.encoder));
     // HLS: Bild-Rendition (die Ton-Renditionen folgen bei den Tonspuren)
     d.extend(crate::hls::branches(cfg).into_iter().take(1));
     // ABR-Leiter: weitere Bildstufen aus demselben Rohbild wie der Haupt-Encoder
@@ -373,7 +391,12 @@ pub fn encoder_description(cfg: &EncoderConfig, parts: &EncoderParts) -> String 
     }
     // Mit DVB-Untertiteln oder ST 2038 hat das Bild eine feste PID und trägt die PCR (siehe `dvb_branch`)
     let fixed_pcr = cfg.captions.dvb.enabled && caption_branch(cfg).is_some() || cfg.anc.st2038;
-    d.push(format!("ve. ! queue max-size-buffers=0 max-size-bytes=0 max-size-time=2000000000 ! mux.{}", if fixed_pcr { "sink_65" } else { "" }));
+    if av1 {
+        // AV1 is RTMP-only. Count the elementary stream for the watchdog.
+        d.push("ve. ! queue ! fakesink name=tscounter sync=false async=false".into());
+    } else {
+        d.push(format!("ve. ! queue max-size-buffers=0 max-size-bytes=0 max-size-time=2000000000 ! mux.{}", if fixed_pcr { "sink_65" } else { "" }));
+    }
     if cfg.anc.st2038 {
         // je Bild und Zeile ein ST-2038-Puffer mit Timecode/AFD, gefüllt in `channel.rs` (PID 0x62);
         // mpegtsmux nimmt nur alignment=line
@@ -388,7 +411,7 @@ pub fn encoder_description(cfg: &EncoderConfig, parts: &EncoderParts) -> String 
         // zweiter Encoder nur für RTMP mit eingebrannter Grafik
         d.push(format!(
             "vt. ! queue leaky=downstream max-size-buffers=3 max-size-bytes=0 max-size-time=0 ! {} ! tee name=vb  \
-             vb. ! queue max-size-buffers=3 max-size-bytes=0 max-size-time=0 ! {} name=venc2 ! {parser} config-interval=-1 \
+             vb. ! queue max-size-buffers=3 max-size-bytes=0 max-size-time=0 ! {enc_in}{} name=venc2 ! {parser} \
              ! queue leaky=downstream max-size-buffers=120 max-size-bytes=0 max-size-time=0 ! {rtmp_sink}",
             burn_chain(cfg),
             parts.encoder
@@ -440,7 +463,11 @@ pub fn encoder_description(cfg: &EncoderConfig, parts: &EncoderParts) -> String 
                 if asr_track(cfg) == Some(i) { format!(" ! tee name=araw{i} ! queue max-size-buffers=0 max-size-bytes=0 max-size-time=1000000000") } else { String::new() },
                 t.bitrate_kbps.clamp(32, 512) * 1000
             ));
-            d.push(format!("ae{i}. ! queue max-size-buffers=0 max-size-bytes=0 max-size-time=2000000000 ! mux."));
+            if av1 {
+                d.push(format!("ae{i}. ! queue ! fakesink async=false sync=false"));
+            } else {
+                d.push(format!("ae{i}. ! queue max-size-buffers=0 max-size-bytes=0 max-size-time=2000000000 ! mux."));
+            }
             if asr_track(cfg) == Some(i) {
                 d.push(format!(
                     "araw{i}. ! queue leaky=downstream max-size-buffers=0 max-size-bytes=0 max-size-time=2000000000 \
@@ -478,6 +505,7 @@ pub fn encoder_description(cfg: &EncoderConfig, parts: &EncoderParts) -> String 
         d.push("netsrc.audio_0 ! fakesink sync=false async=false".into());
     }
 
+    if av1 { return d.join("  "); }
     d.extend(crate::rsp::encoder_branches(cfg));
 
     if let Some(location) = parts.record {
@@ -598,6 +626,7 @@ pub fn cc_inserter(codec: Codec) -> &'static str {
     match codec {
         Codec::H264 => "h264ccinserter",
         Codec::H265 => "h265ccinserter",
+        Codec::Av1 => "identity",
     }
 }
 
@@ -605,6 +634,7 @@ pub fn cc_extractor(codec: Codec) -> &'static str {
     match codec {
         Codec::H264 => "h264ccextractor",
         Codec::H265 => "h265ccextractor",
+        Codec::Av1 => "identity",
     }
 }
 
@@ -735,17 +765,30 @@ pub fn rtmp_description(url: &str, audio: bool) -> String {
 }
 
 pub fn rtmp_with_video(url: &str, audio: bool, video: &str) -> String {
+    rtmp_mux(url, audio, video, Codec::H264)
+}
+
+pub fn rtmp_mux(url: &str, audio: bool, video: &str, codec: Codec) -> String {
     let sink = if url.is_empty() {
         "fakesink name=rtmpout async=false sync=false".to_owned()
     } else {
         format!("rtmp2sink name=rtmpout async=false sync=false location={}", quote(url))
     };
+    let parser = match codec {
+        Codec::H264 => "h264parse ! video/x-h264,stream-format=avc,alignment=au",
+        Codec::H265 => "h265parse ! video/x-h265,stream-format=hvc1,alignment=au",
+        Codec::Av1 => "av1parse ! video/x-av1,stream-format=obu-stream,alignment=tu",
+    };
+    if codec == Codec::Av1 {
+        let a = if audio { "appsrc name=a is-live=true format=time ! aacparse ! audio/mpeg,mpegversion=4,stream-format=raw ! appsink name=aactap sync=false async=false" } else { "" };
+        return format!("appsrc name=flvsrc is-live=true format=time caps=video/x-flv max-bytes=8000000 block=true ! {sink}  appsrc name=v is-live=true format=time ! {video}{parser} ! appsink name=av1tap sync=false async=false  {a}");
+    }
+    let mux = if codec == Codec::H264 { "flvmux" } else { "eflvmux video::flv-track-mode=non-multitrack" };
     let mut d = vec![
-        format!("appsrc name=v is-live=true format=time do-timestamp=false ! {video}h264parse ! video/x-h264,stream-format=avc \
-         ! flvmux name=fm streamable=true latency=100000000 ! {sink}"),
+        format!("{mux} name=fm streamable=true latency=100000000 ! {sink}  appsrc name=v is-live=true format=time do-timestamp=false ! {video}{parser} ! fm.video"),
     ];
     if audio {
-        d.push("appsrc name=a is-live=true format=time do-timestamp=false ! aacparse ! fm.".into());
+        d.push("appsrc name=a is-live=true format=time do-timestamp=false ! aacparse ! fm.audio".into());
     }
     d.join("  ")
 }
@@ -1159,7 +1202,7 @@ mod tests {
         let d = encoder_description(&cfg, &p);
         assert!(d.contains("appsink name=rtmp_v") && d.contains("appsink name=rtmp_a"));
         cfg.video.codec = Codec::H265;
-        assert!(!rtmp_active(&cfg));
+        assert!(rtmp_active(&cfg));
         let r = rtmp_description("rtmp://example.invalid/live/key", true);
         assert!(r.contains("flvmux name=fm") && r.contains("appsrc name=a"));
     }

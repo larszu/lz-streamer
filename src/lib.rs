@@ -1,6 +1,7 @@
 //! lz-streamer – eigener Video-Encoder/Decoder auf Rust + GStreamer.
 
 pub mod admin;
+mod av1flv;
 pub mod anc;
 pub mod asr;
 #[cfg(target_os = "macos")]

@@ -19,6 +19,7 @@ const fn enc(factory: &'static str, label: &'static str, hardware: bool) -> Enco
 pub const H264_ENCODERS: &[EncoderInfo] = &[
     enc("vtenc_h264_hw", "Apple VideoToolbox (Hardware)", true),
     enc("nvh264enc", "NVIDIA NVENC", true),
+    enc("amfh264enc", "AMD AMF", true),
     enc("vah264enc", "VA-API (Intel/AMD)", true),
     enc("qsvh264enc", "Intel Quick Sync", true),
     enc("vaapih264enc", "VA-API (alt)", true),
@@ -28,21 +29,31 @@ pub const H264_ENCODERS: &[EncoderInfo] = &[
 pub const H265_ENCODERS: &[EncoderInfo] = &[
     enc("vtenc_h265_hw", "Apple VideoToolbox (Hardware)", true),
     enc("nvh265enc", "NVIDIA NVENC", true),
+    enc("amfh265enc", "AMD AMF", true),
     enc("vah265enc", "VA-API (Intel/AMD)", true),
     enc("qsvh265enc", "Intel Quick Sync", true),
     enc("vaapih265enc", "VA-API (alt)", true),
     enc("x265enc", "x265 (Software)", false),
 ];
 
+pub const AV1_ENCODERS: &[EncoderInfo] = &[
+    enc("nvav1enc", "NVIDIA NVENC", true),
+    enc("qsvav1enc", "Intel Quick Sync", true),
+    enc("amfav1enc", "AMD AMF", true),
+    enc("vaav1enc", "VA-API (Intel/AMD)", true),
+    enc("av1enc", "AV1 (Software)", false),
+];
+
 pub fn encoders(codec: Codec) -> &'static [EncoderInfo] {
     match codec {
         Codec::H264 => H264_ENCODERS,
         Codec::H265 => H265_ENCODERS,
+        Codec::Av1 => AV1_ENCODERS,
     }
 }
 
 pub fn encoder_info(factory: &str) -> Option<EncoderInfo> {
-    H264_ENCODERS.iter().chain(H265_ENCODERS).find(|e| e.factory == factory).copied()
+    H264_ENCODERS.iter().chain(H265_ENCODERS).chain(AV1_ENCODERS).find(|e| e.factory == factory).copied()
 }
 
 pub fn element_available(factory: &str) -> bool {
@@ -88,7 +99,15 @@ pub fn encoder_props(factory: &str, bitrate_kbps: u32, gop_frames: u32) -> Vec<(
             p("bitrate", &b),
             p("max-keyframe-interval", &g),
         ],
-        "nvh264enc" | "nvh265enc" => vec![
+        "amfh264enc" | "amfh265enc" | "amfav1enc" => vec![
+            p("usage", "low-latency"), p("rate-control", "cbr"), p("b-frames", "0"), p("max-b-frames", "0"), p("bitrate", &b), p("gop-size", &g),
+        ],
+        "av1enc" => vec![
+            p("usage-profile", "realtime"), p("cpu-used", "8"), p("lag-in-frames", "0"),
+            p("threads", "8"), p("row-mt", "true"), p("end-usage", "cbr"),
+            p("target-bitrate", &b), p("keyframe-max-dist", &g),
+        ],
+        "nvh264enc" | "nvh265enc" | "nvav1enc" => vec![
             p("preset", "p2"),
             p("tune", "ultra-low-latency"),
             p("rc-mode", "cbr"),
@@ -98,7 +117,7 @@ pub fn encoder_props(factory: &str, bitrate_kbps: u32, gop_frames: u32) -> Vec<(
             p("zerolatency", "true"),
             p("rc-lookahead", "0"),
         ],
-        "vah264enc" | "vah265enc" => vec![
+        "vah264enc" | "vah265enc" | "vaav1enc" => vec![
             p("rate-control", "cbr"),
             p("bitrate", &b),
             p("key-int-max", &g),
@@ -111,7 +130,7 @@ pub fn encoder_props(factory: &str, bitrate_kbps: u32, gop_frames: u32) -> Vec<(
             p("keyframe-period", &g),
             p("max-bframes", "0"),
         ],
-        "qsvh264enc" | "qsvh265enc" => vec![
+        "qsvh264enc" | "qsvh265enc" | "qsvav1enc" => vec![
             p("rate-control", "cbr"),
             p("bitrate", &b),
             p("gop-size", &g),
@@ -196,6 +215,7 @@ pub fn profile_caps(v: &crate::config::VideoConfig) -> String {
     let media = match v.codec {
         Codec::H264 => "video/x-h264",
         Codec::H265 => "video/x-h265",
+        Codec::Av1 => "video/x-av1",
     };
     format!("{media},{} ! ", f.join(","))
 }
@@ -216,6 +236,7 @@ pub fn supports_chroma(factory: &str, chroma: crate::config::Chroma) -> bool {
 pub fn encoder_input(factory: &str, chroma: crate::config::Chroma) -> &'static str {
     use crate::config::Chroma;
     let vt = factory.starts_with("vtenc_");
+    if matches!(factory, "av1enc" | "x265enc") && chroma == Chroma::C420_8 { return "videoconvert ! video/x-raw,format=I420 ! "; }
     match (chroma, vt) {
         (Chroma::C420_8, _) => "",
         (Chroma::C420_10, true) => "videoconvert ! video/x-raw,format=P010_10LE ! ",
@@ -230,6 +251,7 @@ pub fn parser_for(codec: Codec) -> &'static str {
     match codec {
         Codec::H264 => "h264parse",
         Codec::H265 => "h265parse",
+        Codec::Av1 => "av1parse",
     }
 }
 
@@ -240,6 +262,7 @@ pub fn decoder_candidates(codec: Codec) -> Vec<&'static str> {
         // zuerst libav im Slice-Threading. H.265 in UHD schafft libav am Mac
         // nicht in Echtzeit (gemessen 8–12 fps bei 2160p25), dort Hardware zuerst.
         Codec::H264 => &["nvh264dec", "vah264dec", "qsvh264dec", "avdec_h264", "vtdec_hw"],
+        Codec::Av1 => &["dav1ddec", "av1dec"],
         Codec::H265 => &["vtdec_hw", "nvh265dec", "vah265dec", "qsvh265dec", "avdec_h265"],
     };
     list.iter().copied().filter(|f| element_available(f)).collect()
@@ -255,6 +278,8 @@ pub struct Capabilities {
     pub platform: &'static str,
     pub h264: Vec<EncoderInfo>,
     pub h265: Vec<EncoderInfo>,
+    pub av1: Vec<EncoderInfo>,
+    pub enhanced_rtmp: bool,
     pub srt: bool,
     pub rtmp: bool,
     pub decklink_plugin: bool,
@@ -269,6 +294,8 @@ impl Capabilities {
             platform: std::env::consts::OS,
             h264: encoder_candidates(Codec::H264, "auto"),
             h265: encoder_candidates(Codec::H265, "auto"),
+            av1: if element_available("av1parse") { encoder_candidates(Codec::Av1, "auto") } else { vec![] },
+            enhanced_rtmp: element_available("eflvmux"),
             srt: element_available("srtsink") && element_available("srtsrc"),
             rtmp: element_available("rtmp2sink") && element_available("flvmux"),
             decklink_plugin: element_available("decklinkvideosrc"),

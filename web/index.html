@@ -158,6 +158,21 @@
         <h2 id="yt-heading">Stream einrichten</h2>
         <a id="yt-studio" hidden href="https://studio.youtube.com/" target="_blank" rel="noopener noreferrer">Studio öffnen ↗</a>
       </div>
+      <div class="checklist" id="preflight" aria-label="Einrichtung">
+        <span data-check="picture">Bild</span><span data-check="target">Ziel</span><span data-check="codec">Encoder</span>
+        <output id="score" aria-live="polite"></output>
+      </div>
+      <template id="key-control">
+        <div class="field">
+          <label></label>
+          <div class="key-field">
+            <input class="input" type="password" autocomplete="new-password" spellcheck="false" autocapitalize="off" placeholder="Key einfügen">
+            <span class="saved-value" hidden>✓ Key gespeichert</span>
+            <button type="button" class="btn btn--soft" data-reveal aria-pressed="false">Zeigen</button>
+            <button type="button" class="btn btn--soft" data-replace hidden>Ändern</button>
+          </div>
+        </div>
+      </template>
       <form id="yt-form" autocomplete="off">
         <fieldset class="form" id="yt-fields">
           <label class="field"><span>Preset</span>
@@ -172,35 +187,44 @@
           <div class="form" id="target-fields">
           <label class="field"><span>Stream-URL</span>
             <input id="yt-url" class="input" type="url" placeholder="rtmps://server/live" required spellcheck="false" autocapitalize="off" value="rtmps://a.rtmps.youtube.com/live2"></label>
-          <div class="field">
-            <label for="yt-key">Stream-Key</label>
-            <div class="key-field">
-              <input id="yt-key" class="input" type="password" required autocomplete="new-password" spellcheck="false" placeholder="Stream-Key einfügen">
-              <button type="button" class="btn btn--soft" id="yt-reveal" aria-pressed="false">Zeigen</button>
-            </div>
-            <p class="hint" id="key-hint"></p>
+          <div data-key-field="yt-key" data-label="Stream-Key"></div>
+          <p class="hint" id="key-hint"></p>
           </div>
+          <div class="control-grid">
+            <label class="field"><span>Bildqualität</span>
+              <select id="yt-quality" class="input"></select></label>
+            <label class="field"><span>Video-Codec</span>
+              <select id="yt-codec" class="input" aria-describedby="codec-note">
+                <option value="h264">H.264</option>
+                <option value="h265">HEVC · H.265</option>
+                <option value="av1">AV1</option>
+              </select></label>
           </div>
-          <label class="field"><span>Bildqualität</span>
-            <select id="yt-quality" class="input">
-              <option value="1080p30">Full HD · 1080p30 · Standard</option>
-              <option value="1080p50">Full HD · 1080p50 · Für 50-Hz-Kameras</option>
-              <option value="1080p60">Full HD · 1080p60 · Sport</option>
-              <option value="720p30">HD · 720p30 · Weniger Upload</option>
-            </select></label>
+          <p class="hint" id="codec-note"></p>
           <div class="yt-portrait">
             <label class="switch"><input type="checkbox" id="yt-dual"> Auch im Hochformat senden</label>
             <div class="form" id="yt-portrait-options" hidden>
-              <label class="field"><span>Zweiter Stream-Key für 9:16</span>
-                <input id="yt-key2" class="input" type="password" autocomplete="new-password" placeholder="Separater Schlüssel für Hochformat"></label>
+              <div data-key-field="yt-key2" data-label="Zweiter Key für 9:16"></div>
               <label class="switch"><input type="checkbox" id="yt-follow" checked> Bewegung automatisch folgen</label>
               <p class="hint">In Studio für Hochformat „Encoder“ wählen. Der Rahmen zeigt den Startausschnitt.</p>
             </div>
           </div>
-          <p id="yt-summary" class="hint"></p>
+          <details id="bandwidth" class="more">
+            <summary>Upload prüfen und Bitrate anpassen</summary>
+            <div class="form">
+              <p class="hint">Am Senderechner testen. Der Test sendet bis zu 12 MB Testdaten an Cloudflare. Alternativ den verfügbaren Upload eintragen.</p>
+              <div class="control-grid">
+                <label class="field"><span>Upload in Mbit/s</span><input type="number" step="any" min="0.1" max="100000" inputmode="decimal" id="upload-rate" placeholder="Optional" class="input"></label>
+                <button class="btn btn--soft" id="upload-test" type="button">Upload testen</button>
+              </div>
+              <p class="hint" id="upload-status" role="status">25 % Reserve bei eingetragenem Upload. Leeres Feld nutzt die Preset-Bitrate.</p>
+            </div>
+          </details>
+          <div class="signal-plan"><strong id="yt-summary"></strong><p id="yt-budget" class="hint" aria-live="polite"></p></div>
         </fieldset>
+        <p id="transport" class="signal-plan" hidden></p>
         <p id="yt-error" class="banner" role="alert" hidden></p>
-        <button type="submit" class="btn btn--primary" id="yt-start" disabled>Stream starten</button>
+        <div class="action-dock"><button type="submit" class="btn btn--primary" id="yt-start" disabled>Stream starten</button></div>
         <p class="hint" id="yt-note">Der Stream-Key wird beim Start auf diesem Rechner gespeichert.</p>
       </form>
     </section>
@@ -234,12 +258,14 @@
               <option value="1920x1080@50">1080p50</option>
               <option value="1920x1080@60">1080p60</option>
               <option value="3840x2160@25">2160p25 (UHD)</option>
+              <option value="3840x2160@30">2160p30 (UHD)</option>
               <option value="3840x2160@50">2160p50 (UHD)</option>
+              <option value="3840x2160@60">2160p60 (UHD)</option>
             </select></label>
           <label class="field"><span>Bitrate (Mbit/s)</span><input class="input" id="bitrate" inputmode="decimal"></label>
         </div>
         <div class="seg" role="group" aria-label="Codec" data-seg="encoder.video.codec">
-          <button type="button" data-v="h264">H.264</button><button type="button" data-v="h265">H.265</button>
+          <button type="button" data-v="h264">H.264</button><button type="button" data-v="h265">H.265</button><button type="button" data-v="av1">AV1 · RTMP</button>
         </div>
 
         <details class="more">
@@ -403,7 +429,7 @@
             <label class="field" data-show-mode="encoder.standby.pattern=image"><span>Bilddatei (Pfad auf diesem Rechner)</span><input class="input" data-path="encoder.standby.image_path" spellcheck="false"></label>
             <label class="field"><span>Text im Standbild</span><input class="input" data-path="encoder.standby.text"></label>
             <p class="group-title">Zusätzlich RTMP</p>
-            <label class="switch"><input type="checkbox" data-path="encoder.rtmp.enabled"> RTMP senden (nur H.264)</label>
+            <label class="switch"><input type="checkbox" data-path="encoder.rtmp.enabled"> RTMP senden · HEVC und AV1 benötigen Enhanced RTMP</label>
             <label class="switch" data-show-mode="encoder.rtmp.enabled=true"><input type="checkbox" data-path="encoder.rtmp.local_test"> Lokaler Encodertest statt RTMP-Upload</label>
             <label class="field" data-show-mode="encoder.rtmp.enabled=true"><span>RTMP-Ziel mit Stream-Key</span><input class="input" type="password" data-path="encoder.rtmp.url" autocomplete="off" placeholder="rtmp://server/app/key"></label>
             <div data-show-mode="encoder.rtmp.enabled=true">
@@ -414,7 +440,7 @@
                 <label class="field"><span>Bildmitte in % von links · 50 = mittig</span>
                   <input class="input" type="range" min="0" max="100" step="1" data-num data-path="encoder.rtmp.center_pct"></label>
                 <label class="switch"><input type="checkbox" data-path="encoder.rtmp.follow_motion"> Stärkster Bewegung folgen</label>
-                <p class="hint">720 × 1280 aus 16:9 SDR, 8 Bit progressiv. In YouTube Studio für Hochformat „Encoder“ wählen. Der Rahmen zeigt den Ausschnitt. Einstellungen vor Sendestart ändern, da der Kanal neu startet.</p>
+                <p class="hint">1080 × 1920 aus UHD, sonst 720 × 1280 aus 16:9 SDR, 8 Bit progressiv. In YouTube Studio für Hochformat „Encoder“ wählen. Der Rahmen zeigt den Ausschnitt. Einstellungen vor Sendestart ändern, da der Kanal neu startet.</p>
               </div>
             </div>
           </div>

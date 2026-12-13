@@ -457,9 +457,12 @@ async fn start(State(app): S) -> Response {
     if cfg.role == crate::config::Role::Encoder {
         let e = &cfg.encoder;
         let r = &e.rtmp;
+        if let Some(reason) = crate::pipeline::output_error(e) {
+            return err(StatusCode::BAD_REQUEST, reason);
+        }
         if r.enabled && !r.local_test {
-            if !app.caps.rtmp || e.video.codec != crate::config::Codec::H264 {
-                return err(StatusCode::BAD_REQUEST, "RTMP benötigt H.264, flvmux und rtmp2sink.");
+            if !app.caps.rtmp {
+                return err(StatusCode::BAD_REQUEST, "RTMP benötigt flvmux und rtmp2sink.");
             }
             if !valid_stream_target(&r.url) || (r.portrait && !valid_stream_target(&r.portrait_url)) {
                 return err(StatusCode::BAD_REQUEST, "Stream-Key fehlt oder Ziel ist ungültig. Adresse und Key im Schnellstart eingeben.");

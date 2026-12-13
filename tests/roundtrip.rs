@@ -2396,3 +2396,24 @@ fn portrait_and_landscape_rtmp_carry_audio_and_video() {
     assert!(wide.contains("640,360") && wide.contains("aac"), "{wide}");
     assert!(vertical.contains("720,1280") && vertical.contains("aac"), "{vertical}");
 }
+
+/// Enhanced FLV must also survive the actual RTMP connection, not just file muxing.
+#[test]
+fn enhanced_rtmp_roundtrip() {
+    init();
+    if !ffmpeg_available() { return; }
+    for (codec, factory, name) in [(Codec::H265, "x265enc", "hevc"), (Codec::Av1, "av1enc", "av1")] {
+        if !lz_streamer::caps::element_available(factory) ||
+            (codec == Codec::H265 && !lz_streamer::caps::element_available("eflvmux")) { continue; }
+        let streams = rtmp_capture(2, |url| {
+            let mut cfg = encoder_cfg(free_port(), SrtMode::Listener);
+            cfg.video.codec = codec;
+            cfg.video.encoder = factory.into();
+            cfg.rtmp.enabled = true;
+            cfg.rtmp.skip_srt = true;
+            cfg.rtmp.url = url;
+            vec![Channel::start_encoder(&cfg, &[], &ChannelOptions::default()).unwrap()]
+        });
+        assert!(streams.contains(name) && streams.contains("640,360") && streams.contains("aac"), "{name}: {streams}");
+    }
+}

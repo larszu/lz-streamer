@@ -407,3 +407,54 @@ body:not(.quick) .youtube,.quick :is(#enc-form,#role-seg,#chip-peer,#btn-signal,
 @media(max-width:600px){
   .quick #source-settings .row2:has([data-path="encoder.input.kind"]){grid-template-columns:minmax(0,1fr)}
 }
+
+/* Shared controls fit their card even in a narrow split view. */
+:root{--control-h:44px}
+.card{container-type:inline-size}
+.control-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));align-items:end;gap:var(--space-3)}
+.control-grid>*,.key-field>*,.form,.field,.input{min-inline-size:0}
+.btn,.input,.seg button,.themes button,summary,.switch{min-block-size:var(--control-h)}
+.btn{line-height:1.25;overflow-wrap:anywhere}
+.btn--primary{min-block-size:52px}
+:is(button,summary,input,select,a,textarea):focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+summary{display:flex;align-items:center;gap:var(--space-2)}
+.key-field{flex-wrap:wrap}
+.key-field .input,.saved-value{flex:1 1 9rem}
+.saved-value,.signal-plan{border-radius:var(--radius-m);padding:var(--space-3);font:500 var(--fs-ui)/1.45 var(--font);overflow-wrap:anywhere}
+.saved-value{background:var(--ok-soft);color:var(--ok-text)}
+.signal-plan{background:var(--accent-soft);font-variant-numeric:tabular-nums}
+.signal-plan .hint{margin-block-start:4px;color:var(--text)}
+.signal-plan [data-alert]{color:var(--error-text);font-weight:600}
+.checklist{display:flex;align-items:center;gap:var(--space-2);margin-block-end:var(--space-4);font:600 var(--fs-meta)/1.4 var(--font);flex-wrap:wrap}
+.checklist span{flex:1;display:grid;gap:6px;color:var(--text-muted)}
+.checklist span::before{content:"";height:5px;border-radius:var(--radius-full);background:var(--surface-2)}
+.checklist [data-done]{color:var(--text-strong)}
+.checklist [data-done]::before{background:var(--ok)}
+.checklist output{font-variant-numeric:tabular-nums;color:var(--accent);padding:6px 10px;border-radius:var(--radius-full);background:var(--accent-soft)}
+.on-air .checklist{display:none}
+#yt-fields{gap:var(--space-3)}
+#target-fields{gap:var(--space-2)}
+@container (max-width:22rem){
+  .row2,.control-grid,.quick #source-settings .row2:has([data-path="encoder.input.kind"]){grid-template-columns:minmax(0,1fr)}
+  .key-field .btn{flex-grow:1}
+  .seg{flex-wrap:wrap}
+}
+@media(min-width:1024px) and (min-height:780px){
+  .quick:not(.on-air) .col-a{position:sticky;top:6rem}
+}
+@media(max-width:600px){
+  .input{font-size:1rem}
+  .top{flex-wrap:wrap}
+  .themes button{min-width:44px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .checklist [data-done]::before{animation:check-in .28s ease-out;transform-origin:left}
+  @keyframes check-in{from{transform:scaleX(.12)}to{transform:scaleX(1)}}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}
+}
+.action-dock{position:sticky;bottom:0;background:var(--surface-1);z-index:2;padding-bottom:env(safe-area-inset-bottom)}
+#yt-form{scroll-padding-bottom:6rem}
+#yt-fields :is(input,select,button){scroll-margin-block-end:6rem}
+@media(max-height:520px){.action-dock{position:static}}

@@ -210,6 +210,7 @@ pub fn video_codec(cfg: &EncoderConfig, height: u32) -> String {
             };
             format!("{}.{p}", if cmaf { "avc3" } else { "avc1" })
         }
+        Codec::Av1 => "av01.0.12M.08".into(),
         Codec::H265 => {
             let p = if cfg.video.profile == "main-10" { "2.4.L153.B0" } else { "1.6.L153.B0" };
             format!("{}.{p}", if cmaf { "hev1" } else { "hvc1" })
@@ -361,6 +362,7 @@ fn sink(cfg: &EncoderConfig, name: &str, base: &str) -> String {
 /// Parser und Caps vor dem Segmentierer
 fn video_caps(cfg: &EncoderConfig) -> &'static str {
     match (cfg.video.codec, cfg.hls.format) {
+        (Codec::Av1, _) => "av1parse",
         (Codec::H264, SegmentFormat::Ts) => "h264parse ! video/x-h264,stream-format=byte-stream,alignment=au",
         (Codec::H265, SegmentFormat::Ts) => "h265parse ! video/x-h265,stream-format=byte-stream,alignment=au",
         (Codec::H264, SegmentFormat::Cmaf) => "h264parse ! video/x-h264,stream-format=avc3,alignment=au",

@@ -43,3 +43,30 @@ test('Local rehearsal requires no key and disables other outputs', () => {
   assert.ok(e.rtmp.local_test && e.rtmp.skip_srt);
   assert.ok(!e.rsp.enabled && !e.hls.enabled && !e.outputs[0].enabled && !e.record.enabled);
 });
+test('4K presets use Lanczos and account for the second output', () => {
+  for (const fps of [25,30,50,60]) for (const codec of ['h264','h265','av1']) {
+    const quality = '2160p'+fps;
+    const plan = presets.settings(quality,'youtube',codec,true);
+    const e = setup({codec,quality,dual:true});
+    assert.deepEqual([e.video.width,e.video.height,e.video.fps,e.video.scale_quality,e.video.codec],[3840,2160,fps,'high',codec]);
+    assert.equal(e.video.bitrate_kbps,codec==='h264'?(fps>30?50000:42000):(fps>30?35000:30000));
+    assert.equal(plan.vertical,codec==='h264'?(fps>30?17000:14000):(fps>30?12000:10000));
+    assert.equal(e.rtmp.portrait,true);
+  }
+  assert.throws(()=>presets.settings('2160p30','twitch'));
+});
+test('Use the available upload with reserve, never below minimum', () => {
+  const result = presets.settings('2160p50','youtube','h264',true,60);
+  assert.ok(result.total<=45 && result.bitrate_kbps<50000 && !result.insufficient);
+  assert.throws(()=>setup({quality:'2160p60',dual:true,upload:20}));
+  assert.equal(setup({platform:'local',quality:'2160p60',upload:2}).video.bitrate_kbps,50000);
+});
+test('Reload masked keys, preserve both endpoints and reject redirects', () => {
+  const e=setup({dual:true});
+  for (const prop of ['url','portrait_url']) e.rtmp[prop]=presets.destinations.youtube.server+'/•••';
+  const options={platform:'youtube',quality:'2160p25',base:presets.destinations.youtube.server,key:'•••',key2:'•••',dual:true};
+  const next=presets.configure({encoder:e},options);
+  assert.equal(next.encoder.rtmp.url,e.rtmp.url);
+  assert.equal(next.encoder.rtmp.portrait_url,e.rtmp.portrait_url);
+  assert.throws(()=>presets.configure({encoder:e},{...options,base:'rtmps://b.rtmps.youtube.com/live2'}));
+});

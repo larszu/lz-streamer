@@ -26,6 +26,14 @@ pub fn active(cfg: &EncoderConfig) -> bool {
         && u64::from(v.width) * 9 == u64::from(v.height) * 16
 }
 
+fn portrait_limit(v: &crate::config::VideoConfig) -> u32 {
+    match (v.height >= 2160, v.codec == crate::config::Codec::H264, v.fps > 30) {
+        (false, true, _) => 8000, (false, false, _) => 6000,
+        (true, true, false) => 14000, (true, true, true) => 17000,
+        (true, false, false) => 10000, (true, false, true) => 12000,
+    }
+}
+
 pub struct Portrait {
     pub width: u32,
     height: u32,
@@ -46,7 +54,7 @@ impl Portrait {
             center: f64::from(cfg.rtmp.center_pct.min(100)) / 100.,
             follow: cfg.rtmp.follow_motion,
             factory: factory.into(),
-            bitrate: v.bitrate_kbps,
+            bitrate: v.bitrate_kbps.min(portrait_limit(v)),
             gop: v.gop_frames(),
             fps: v.fps,
         }
@@ -66,8 +74,9 @@ impl Portrait {
 
     pub fn chain(&self) -> String {
         let (left, right) = self.margins(self.center);
+        let size = if self.height >= 2160 { "width=1080,height=1920" } else { "width=720,height=1280" };
         format!(
-            "videoconvert ! video/x-raw,format=NV12 ! videocrop name=reframe left={left} right={right} ! videoscale add-borders=false ! videoconvert ! video/x-raw,width=720,height=1280,pixel-aspect-ratio=1/1 ! {} name=vertical ! ",
+            "videoconvert ! video/x-raw,format=NV12 ! videocrop name=reframe left={left} right={right} ! videoscale add-borders=false ! videoconvert ! video/x-raw,{size},pixel-aspect-ratio=1/1 ! {} name=vertical ! ",
             self.factory
         )
     }
@@ -182,6 +191,20 @@ mod tests {
         assert_eq!(m.update(frame), None);
         assert_eq!(m.update([255; W * H]), None);
     }
+    #[test]
+    fn portrait_uhd_is_full_hd_with_own_rate() {
+        let mut cfg = EncoderConfig::default();
+        cfg.video.width = 3840;
+        cfg.video.height = 2160;
+        cfg.video.fps = 50;
+        cfg.video.bitrate_kbps = 50000;
+        let p = Portrait::new(&cfg, "x264enc");
+        assert_eq!(p.bitrate, 17000);
+        assert!(p.chain().contains("width=1080,height=1920"));
+        let (left, right) = p.margins(0.5);
+        assert_eq!(3840-left-right, 1216);
+    }
+
     #[test]
     fn portrait_requires_two_targets() {
         let mut c = EncoderConfig::default();

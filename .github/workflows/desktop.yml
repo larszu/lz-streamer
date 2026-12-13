@@ -73,6 +73,8 @@ jobs:
       - if: runner.os == 'macOS'
         run: |
           cargo test --release --locked --test roundtrip portrait_and_landscape
+          cargo test --release --locked --lib enhanced_rtmp_local_output
+          cargo test --release --locked --test roundtrip enhanced_rtmp_roundtrip
           packaging/macos.sh
       - if: runner.os == 'Linux'
         run: |
