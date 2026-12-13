@@ -59,7 +59,9 @@ jobs:
           persist-credentials: false
       - if: runner.os == 'Linux'
         run: |
-          cargo build --manifest-path target/gst-rs/Cargo.toml --release --locked -p gst-plugin-fallbackswitch -p gst-plugin-audiofx
+          # gst-plugins-rs 0.13 targets GStreamer 1.24 and predates Rust 1.89's autoref lint.
+          rustup toolchain install 1.85.1 --profile minimal
+          cargo +1.85.1 build --manifest-path target/gst-rs/Cargo.toml --release --locked -p gst-plugin-fallbackswitch -p gst-plugin-audiofx
           mkdir -p target/plugins
           cp target/gst-rs/target/release/libgst{fallbackswitch,rsaudiofx}.so target/plugins/
           echo "GST_PLUGIN_PATH=$PWD/target/plugins" >> "$GITHUB_ENV"
