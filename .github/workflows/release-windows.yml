@@ -1,14 +1,17 @@
 name: Release Windows
-# Nur auf Zuruf (privates Repo: Actions-Minuten kosten). Baut lz-streamer.exe gegen GStreamer MSVC
-# und haengt das ZIP an den Release des angegebenen Tags.
 on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       tag:
         description: "Release-Tag, z. B. v0.1.0"
         required: true
 permissions:
-  contents: write
+  contents: read
 env:
   GST_VERSION: "1.26.8"
 jobs:
@@ -17,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ inputs.tag || github.sha }}
       - name: GStreamer installieren
         shell: pwsh
         run: |
@@ -38,25 +41,54 @@ jobs:
           choco install pkgconfiglite -y --no-progress
       - uses: dtolnay/rust-toolchain@stable
       - name: Bauen
+        env:
+          TAG: ${{ inputs.version || inputs.tag }}
         shell: pwsh
         run: |
-          $v = "${{ inputs.tag }}".TrimStart("v")
-          (Get-Content Cargo.toml) -replace '^version = ".*"', "version = `"$v`"" | Set-Content Cargo.toml
-          cargo build --release
+          python packaging/version.py "$env:TAG"
+          if ($LASTEXITCODE -ne 0) { throw "Ungültige Version" }
+          cargo build --release --locked
       - name: Paketieren
+        env:
+          PACKAGE_TAG: ${{ inputs.version || inputs.tag }}
         shell: pwsh
         run: |
-          $d = "lz-streamer-${{ inputs.tag }}-windows-x64"
+          $d = "lz-streamer-$env:PACKAGE_TAG-windows-x64"
           New-Item -ItemType Directory $d | Out-Null
           Copy-Item target\release\lz-streamer.exe $d\
           Copy-Item README.md $d\
           Copy-Item packaging\WINDOWS-LIESMICH.txt $d\LIESMICH.txt
+          Get-ChildItem target\release\*.dll | Copy-Item -Destination $d
           Compress-Archive $d "$d.zip"
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $compiler)) { choco install innosetup -y --no-progress }
+          $version = $env:PACKAGE_TAG.TrimStart("v")
+          & $compiler "/DVersion=$version" packaging\windows.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup fehlgeschlagen" }
+          Copy-Item target\desktop\*.exe .
           & "$env:GSTREAMER_ROOT\bin\gst-inspect-1.0.exe" --version
           & "$d\lz-streamer.exe" --help
           if ($LASTEXITCODE -ne 0) { throw "lz-streamer.exe startet nicht" }
-      - name: An Release haengen
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lz-streamer-Windows-X64
+          path: |
+            lz-streamer-*-windows-x64.zip
+            lz-streamer-*-windows-x64-setup.exe
+          if-no-files-found: error
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.tag != ''
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: lz-streamer-Windows-X64
+      - name: An Release hängen
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: pwsh
-        run: gh release upload "${{ inputs.tag }}" "lz-streamer-${{ inputs.tag }}-windows-x64.zip" --clobber
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: gh release upload "$TAG" "lz-streamer-$TAG-windows-x64.zip" ./*-setup.exe --clobber

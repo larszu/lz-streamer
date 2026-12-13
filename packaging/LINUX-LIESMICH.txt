@@ -1,0 +1,7 @@
+LZ Streamer · Linux x86_64 (Ubuntu 24.04 oder kompatibel)
+Benötigt GStreamer ab 1.22 mit base, good, bad, ugly, libav, dem
+Rust-Plugin fallbackswitch und xdg-utils. Prüfen mit
+  gst-inspect-1.0 fallbackswitch
+  ./lz-streamer info
+Start mit ./lz-streamer öffnet die GUI im Standardbrowser.
+Beenden mit Strg+C. Für Serverbetrieb: ./lz-streamer serve

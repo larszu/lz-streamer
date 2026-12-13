@@ -688,6 +688,19 @@ pub fn hostname() -> String {
 
 pub const MASK: &str = "•••";
 
+fn masked_target(url: &str) -> String {
+    if url.is_empty() { return String::new(); }
+    if url.trim_end_matches('/').ends_with("/live2") { return url.to_string(); }
+    match url.trim().rsplit_once('/') {
+        Some((base, _)) if base.contains("://") && !base.contains(['?', '#', '@']) => format!("{base}/{MASK}"),
+        _ => MASK.into(),
+    }
+}
+
+fn restore_target(value: &mut String, old: &str) {
+    if *value == masked_target(old) { *value = old.into(); }
+}
+
 /// Gerätezugänge und Stream-Schlüssel nicht an die Oberfläche geben
 pub fn mask_config(cfg: &mut crate::config::Config) {
     let m = |s: &mut String| {
@@ -695,6 +708,10 @@ pub fn mask_config(cfg: &mut crate::config::Config) {
             *s = MASK.into();
         }
     };
+    for e in std::iter::once(&mut cfg.encoder).chain(cfg.channels.iter_mut().map(|c| &mut c.encoder)) {
+        e.rtmp.url = masked_target(&e.rtmp.url);
+        e.rtmp.portrait_url = masked_target(&e.rtmp.portrait_url);
+    }
     m(&mut cfg.encoder.rsp.token);
     m(&mut cfg.decoder.relay.token);
     m(&mut cfg.encoder.captions.youtube.url);
@@ -710,6 +727,8 @@ pub fn mask_config(cfg: &mut crate::config::Config) {
 
 /// Beim Speichern: maskierte Werte durch die gespeicherten ersetzen
 pub fn keep_secrets(new: &mut crate::config::Config, old: &crate::config::Config) {
+    restore_target(&mut new.encoder.rtmp.url, &old.encoder.rtmp.url);
+    restore_target(&mut new.encoder.rtmp.portrait_url, &old.encoder.rtmp.portrait_url);
     if new.encoder.rsp.token == MASK {
         new.encoder.rsp.token = old.encoder.rsp.token.clone();
     }
@@ -721,6 +740,8 @@ pub fn keep_secrets(new: &mut crate::config::Config, old: &crate::config::Config
     }
     for (i, c) in new.channels.iter_mut().enumerate() {
         let Some(o) = old.channels.get(i) else { continue };
+        restore_target(&mut c.encoder.rtmp.url, &o.encoder.rtmp.url);
+        restore_target(&mut c.encoder.rtmp.portrait_url, &o.encoder.rtmp.portrait_url);
         for (n, o) in [
             (&mut c.encoder.rsp.token, &o.encoder.rsp.token),
             (&mut c.encoder.captions.youtube.url, &o.encoder.captions.youtube.url),
@@ -741,6 +762,19 @@ pub fn keep_secrets(new: &mut crate::config::Config, old: &crate::config::Config
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn youtube_keys_are_not_returned_to_browser() {
+        let mut old = crate::config::Config::default();
+        old.encoder.rtmp.url = "rtmps://a.rtmps.youtube.com/live2/secret".into();
+        old.encoder.rtmp.portrait_url = "rtmps://a.rtmps.youtube.com/live2/other".into();
+        let mut shown = old.clone();
+        super::mask_config(&mut shown);
+        assert_eq!(shown.encoder.rtmp.url, "rtmps://a.rtmps.youtube.com/live2/•••");
+        assert_eq!(shown.encoder.rtmp.portrait_url, shown.encoder.rtmp.url);
+        super::keep_secrets(&mut shown, &old);
+        assert_eq!(shown, old);
+    }
+
     #[test]
     fn youtube_url_masked_and_kept() {
         let mut old = crate::config::Config::default();

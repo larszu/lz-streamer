@@ -2362,3 +2362,37 @@ fn lztsmux_roundtrip_video_and_audio() {
 fn which(cmd: &str) -> bool {
     std::process::Command::new(cmd).arg("-version").output().is_ok()
 }
+
+#[test]
+fn portrait_and_landscape_rtmp_carry_audio_and_video() {
+    init();
+    if !ffmpeg_available() { return; }
+    // Keep both listeners up while the channel runs, probe both recordings.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let primary = format!("rtmp://127.0.0.1:{port}/live/main");
+    let file = std::env::temp_dir().join(format!("lz-wide-{port}.flv"));
+    let mut ff = std::process::Command::new("ffmpeg")
+        .args(["-loglevel", "error", "-y", "-listen", "1", "-i", &primary, "-c", "copy", "-t", "2"])
+        .arg(&file).stdin(std::process::Stdio::null()).spawn().unwrap();
+    let vertical = rtmp_capture(3, |url| {
+        let mut cfg = encoder_cfg(free_port(), SrtMode::Listener);
+        cfg.video.encoder = "x264enc".into();
+        cfg.rtmp.enabled = true;
+        cfg.rtmp.url = primary;
+        cfg.rtmp.portrait = true;
+        cfg.rtmp.follow_motion = true;
+        cfg.rtmp.portrait_url = url;
+        vec![Channel::start_encoder(&cfg, &[], &ChannelOptions::default()).unwrap()]
+    });
+    let _ = ff.kill();
+    let _ = ff.wait();
+    let probe = std::process::Command::new("ffprobe")
+        .args(["-v", "error", "-show_entries", "stream=codec_name,width,height", "-of", "csv=p=0"])
+        .arg(&file).output().unwrap();
+    let _ = std::fs::remove_file(file);
+    let wide = String::from_utf8_lossy(&probe.stdout);
+    assert!(wide.contains("640,360") && wide.contains("aac"), "{wide}");
+    assert!(vertical.contains("720,1280") && vertical.contains("aac"), "{vertical}");
+}

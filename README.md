@@ -103,12 +103,33 @@ Unterwegs gefunden und behoben:
 ## Herunterladen
 
 Fertige Pakete stehen unter [Releases](../../releases):
-- **macOS (Apple Silicon):** `lz-streamer-<version>-macos-arm64.tar.gz`. Voraussetzung: `brew install gstreamer`.
-- **Windows (x64):** `lz-streamer-<version>-windows-x64.zip`. Voraussetzung: der GStreamer-1.26-Laufzeit-Installer (MSVC 64 bit, „Complete“).
+Die ausführbare Datei enthält die Weboberfläche. Ohne Argumente öffnet sich die GUI im Standardbrowser auf dem lokalen Rechner. Mit `serve` bleibt der Browser geschlossen. GStreamer muss auf dem Zielrechner installiert sein.
 
-Beide Pakete bestehen aus einer einzelnen Datei; die Oberfläche ist eingebaut. Hinweise stehen in `LIESMICH.txt` im Paket.
+- **macOS (Apple Silicon)** – `lz-streamer-macos-arm64.zip` entpacken und „LZ Streamer.app“ öffnen. Ein erneuter Doppelklick öffnet die Oberfläche wieder. Über „LZ Streamer“ in der Menüleiste lässt sich der Dienst beenden. Ist eine andere Kopie aktiv, kann der Starter sie öffnen oder nach Bestätigung regulär beenden und zur neuen Version wechseln. Voraussetzung ist `brew install gstreamer`. Die App ist lokal signiert und nicht notarisiert.
+- **Windows (x64)** – ZIP entpacken und `lz-streamer.exe` starten. Zuvor GStreamer MSVC 64 Bit mit „Complete“ installieren und den bin-Ordner in den PATH aufnehmen.
+- **Linux (x86_64)** – `lz-streamer-linux-x86_64.tar.gz` entpacken und `./lz-streamer` starten. Für den Browserstart wird `xdg-open` benötigt. Die GStreamer-Pakete stehen unten.
 
-Release bauen: Tag `v<version>` setzen und das Mac-Paket lokal bauen (`cargo build --release`). Das Windows-Paket entsteht auf Zuruf mit `gh workflow run "Release Windows" -f tag=v<version>`; Actions-Minuten kosten im privaten Repo Geld.
+Das Schließen des Browser-Tabs lässt den Dienst weiterlaufen. Im Terminal beendet Strg+C den Dienst. Die Installer im [Release](https://github.com/larszu/lz-streamer/releases/latest) sind PKG für macOS arm64, Setup-EXE für Windows x64 und DEB für Ubuntu 24.04 amd64. Für macOS und Windows muss GStreamer installiert sein. Unter Ubuntu installiert `sudo apt install ./lz-streamer-0.4.0-linux-amd64.deb` die Systemabhängigkeiten und zwei mitgelieferte GStreamer-Plugins.
+
+Der Workflow „Desktop“ baut aus einem v-Tag oder der in `packaging/release-version` genannten Version. Eine Änderung dieser Datei auf main oder ein manueller Start auf main veröffentlicht einen neuen Release, sobald alle Installer erfolgreich gebaut wurden. Für einen neuen Release auch `packaging/RELEASE.md` aktualisieren. Lokal auf dem Mac mit `cargo build --locked --release && packaging/macos.sh` bauen. Der separate manuelle Workflow „Release Windows“ lädt das Windows-Paket für einen angegebenen Release-Tag hoch.
+
+## Schnellstart
+
+1. Die Bildquelle unter der Vorschau wählen. Die Vorschau läuft bereits vor der Sendung, ohne Tonaufnahme oder Stream-Ausgabe. Sie gibt die Quelle beim Sendestart und einige Sekunden nach dem letzten Abruf frei. „Automatisch“ nutzt DeckLink oder ein Testbild mit Prüfton. USB-Kameras separat auswählen.
+2. Unter „Preset“ zwischen lokalem Test, YouTube, Twitch, Facebook, Vimeo und einem eigenen RTMP(S)-Ziel wählen. Ohne gespeichertes Ziel startet die Einrichtung mit „Lokaler Test“. Er prüft die Encoder und den FLV-Multiplexer ohne Upload. „Test stoppen“ gibt die Einstellungen wieder frei.
+3. Für eine Sendung die Stream-URL prüfen, den Stream-Key separat einfügen, die Qualität wählen und „Stream starten“ drücken. Die Konfiguration wird lokal gespeichert. Das Preset stellt H.264, AAC und zwei Sekunden Keyframe-Abstand ein. Es deaktiviert den Haupt-SRT-Ausgang und weitere Streaming-Ziele des Hauptkanals. Für SRT, zusätzliche Ziele, Grafiken und Tonmatrix „Erweitert“ öffnen.
+4. Den Status beim Anbieter prüfen. „Sendet“ bezeichnet den RTMP-Datentransfer. Die Veröffentlichung kann noch einen Klick im Studio erfordern.
+
+Die lokale Konfiguration und ein vollständiger Konfigurationsexport enthalten Schlüssel im Klartext. Die Oberfläche erhält beim Abruf der Einstellungen maskierte RTMP-Schlüssel.
+
+## YouTube gleichzeitig in 16:9 und 9:16
+
+1. Im [YouTube Live Control Room](https://support.google.com/youtube/answer/2474026) für Hochformat „Encoder“ wählen und einen zweiten eigenen Stream-Key zuweisen. Bei automatischem Zuschnitt durch YouTube genügt der horizontale Stream.
+2. Im Schnellstart „YouTube Live“ wählen und den ersten Key einfügen. „Auch im Hochformat senden“ aktivieren und den zweiten Key einfügen.
+3. „Bewegung automatisch folgen“ verschiebt den Ausschnitt horizontal, hält bei Ruhe und ignoriert großflächige Bildwechsel. Der Rahmen in der Vorschau zeigt vor dem Start die Mitte und während der Sendung die zuletzt gemeldete Position. Eine manuelle Mitte ist unter „Erweitert“ möglich. **Änderungen an den Encoder-Einstellungen starten den laufenden Kanal neu.**
+4. Beide Vorschauen in Studio prüfen. Die zweite Pipeline beschneidet das Programm inklusive eingebrannter Grafiken auf 720 × 1280 und verwendet denselben Encoder-Typ, dieselbe Zielbitrate und die erste AAC-Spur, falls aktiv. Zusätzliche Encoder-Kapazität und Upload-Bandbreite einplanen. Beide RTMP-Verbindungen versuchen getrennt einen Neustart.
+
+Das Tracking wertet Helligkeitsänderungen aus. Es erkennt keine Gesichter oder Personenidentitäten. Bei Kameraschwenks, animierten Grafiken oder mehreren bewegten Motiven kann der Ausschnitt wechseln. Für ein festes Rednerpult empfiehlt sich eine manuelle Mitte. Der zweite Ausgang gilt für den direkten Encoder, nicht für das Durchreichen oder die Empfangsstelle.
 
 ## Starten
 
@@ -116,7 +137,7 @@ Release bauen: Tag `v<version>` setzen und das Mac-Paket lokal bauen (`cargo bui
 # Abhängigkeiten (macOS)
 brew install rust gstreamer          # enthält gst-plugins-base/good/bad/ugly, libav, rs (fallbackswitch), srt
 # Linux (Debian/Ubuntu)
-sudo apt install cargo libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev gstreamer1.0-plugins-{base,good,bad,ugly} \
+sudo apt install cargo libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev xdg-utils gstreamer1.0-plugins-{base,good,bad,ugly} \
   gstreamer1.0-libav gstreamer1.0-plugins-rs   # fallbackswitch steckt in gst-plugins-rs
 
 cargo build --release

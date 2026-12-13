@@ -326,7 +326,7 @@ pub struct EncoderParts<'a> {
 }
 
 pub fn rtmp_active(cfg: &EncoderConfig) -> bool {
-    cfg.rtmp.enabled && !cfg.rtmp.url.trim().is_empty() && cfg.video.codec == Codec::H264
+    cfg.rtmp.enabled && (cfg.rtmp.local_test || !cfg.rtmp.url.trim().is_empty()) && cfg.video.codec == Codec::H264
 }
 
 /// Komplette Encoder-Pipeline. Encoder-, SRT- und Pad-Eigenschaften werden
@@ -397,6 +397,10 @@ pub fn encoder_description(cfg: &EncoderConfig, parts: &EncoderParts) -> String 
         d.push(format!("ve. ! queue leaky=downstream max-size-buffers=120 max-size-bytes=0 max-size-time=0 ! {rtmp_sink}"));
     }
     let preview_src = if burn == BurnTarget::Off { "vt" } else { "vb" };
+    if parts.rtmp && crate::portrait::active(cfg) {
+        d.push(format!("{preview_src}. ! queue leaky=downstream max-size-buffers=2 max-size-bytes=0 max-size-time=0 \
+            ! appsink name=portrait_v sync=false async=false max-buffers=1 drop=true"));
+    }
     d.push(format!(
         "{preview_src}. ! queue leaky=downstream max-size-buffers=1 max-size-bytes=0 max-size-time=0 \
          ! videorate drop-only=true max-rate=2 ! videoscale ! videoconvert ! video/x-raw,width=480,pixel-aspect-ratio=1/1 \
@@ -451,6 +455,9 @@ pub fn encoder_description(cfg: &EncoderConfig, parts: &EncoderParts) -> String 
                 ));
             }
             if parts.rtmp && i == 0 {
+                if crate::portrait::active(cfg) {
+                    d.push("ae0. ! queue leaky=downstream ! appsink name=portrait_a sync=false async=false max-buffers=200 drop=true".into());
+                }
                 d.push(
                     "ae0. ! queue leaky=downstream max-size-buffers=200 max-size-bytes=0 max-size-time=0 \
                      ! appsink name=rtmp_a sync=false async=false max-buffers=200 drop=true"
@@ -542,12 +549,15 @@ pub fn ts_outputs(cfg: &EncoderConfig) -> Vec<String> {
     // PCR-getaktet: die Senken warten auf die Zeit jedes Puffers (mit CBR = PCR-Zeit).
     // Der eigene Mux stempelt mit der Sendezeit und taktet selbst.
     let sync = cfg.ts.pace && !cfg.uses_lztsmux();
-    let mut d = vec![format!(
+    let mut d = vec![if cfg.rtmp.skip_srt && rtmp_active(cfg) && cfg.input.net.mode != crate::config::NetMode::Passthrough {
+        // Keep the mux counter used by the watchdog without opening a listening port.
+        "tsout. ! fakesink name=tscounter sync=false async=false".into()
+    } else { format!(
         "tsout. ! queue max-size-buffers=0 max-size-bytes=0 max-size-time=1000000000 ! srtsink name=srtout uri={} latency={} \
          wait-for-connection=false async=false sync={sync}",
         quote(&cfg.srt.uri()),
         cfg.srt.latency_ms
-    )];
+    ) }];
     for (j, o) in cfg.outputs.iter().enumerate().filter(|(_, o)| o.enabled) {
         let q = "tsout. ! queue leaky=downstream max-size-buffers=0 max-size-bytes=0 max-size-time=1000000000";
         d.push(match o.kind {
@@ -721,11 +731,18 @@ pub fn burn_chain(cfg: &EncoderConfig) -> String {
 /// Teil-Pipeline für RTMP: gespeist aus den Abgriffen der Haupt-Pipeline,
 /// damit ein RTMP-Abbruch den SRT-Ausgang nicht mitreißt.
 pub fn rtmp_description(url: &str, audio: bool) -> String {
+    rtmp_with_video(url, audio, "")
+}
+
+pub fn rtmp_with_video(url: &str, audio: bool, video: &str) -> String {
+    let sink = if url.is_empty() {
+        "fakesink name=rtmpout async=false sync=false".to_owned()
+    } else {
+        format!("rtmp2sink name=rtmpout async=false sync=false location={}", quote(url))
+    };
     let mut d = vec![
-        "appsrc name=v is-live=true format=time do-timestamp=false ! h264parse ! video/x-h264,stream-format=avc \
-         ! flvmux name=fm streamable=true latency=100000000 ! rtmp2sink name=rtmpout async=false sync=false location="
-            .to_string()
-            + &quote(url),
+        format!("appsrc name=v is-live=true format=time do-timestamp=false ! {video}h264parse ! video/x-h264,stream-format=avc \
+         ! flvmux name=fm streamable=true latency=100000000 ! {sink}"),
     ];
     if audio {
         d.push("appsrc name=a is-live=true format=time do-timestamp=false ! aacparse ! fm.".into());
@@ -1118,6 +1135,16 @@ mod tests {
         let p = EncoderParts { encoder: "x265enc", ..parts(&input) };
         let d = encoder_description(&cfg, &p);
         assert!(d.contains("x265enc name=venc ! h265parse"));
+    }
+
+    #[test]
+    fn youtube_has_no_srt_listener() {
+        let mut cfg = EncoderConfig::default();
+        cfg.rtmp.enabled = true;
+        cfg.rtmp.skip_srt = true;
+        cfg.rtmp.url = "rtmps://a.rtmps.youtube.com/live2/demo".into();
+        let d = ts_outputs(&cfg).join(" ");
+        assert!(!d.contains("srtsink") && d.contains("tscounter"));
     }
 
     #[test]

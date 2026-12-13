@@ -756,6 +756,13 @@ pub fn parse_target(s: &str) -> Option<Target> {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct RtmpConfig {
+    pub skip_srt: bool,
+    pub local_test: bool,
+    pub portrait: bool,
+    pub portrait_url: String,
+    pub follow_motion: bool,
+    /// Mittelpunkt des Ausschnitts in Prozent der Bildbreite.
+    pub center_pct: u8,
     pub enabled: bool,
     /// Vollständige Ziel-URL einschließlich Stream-Key. Wird nur lokal gespeichert.
     pub url: String,
@@ -763,7 +770,7 @@ pub struct RtmpConfig {
 
 impl Default for RtmpConfig {
     fn default() -> Self {
-        Self { enabled: false, url: String::new() }
+        Self { enabled: false, url: String::new(), skip_srt: false, local_test: false, portrait: false, portrait_url: String::new(), follow_motion: false, center_pct: 50 }
     }
 }
 
@@ -1156,7 +1163,8 @@ impl Config {
         match self.role {
             Role::Encoder => {
                 let e = &self.encoder;
-                if e.srt.mode == SrtMode::Caller && e.srt.host.trim().is_empty() {
+                let srt_active = !(e.rtmp.skip_srt && crate::pipeline::rtmp_active(e));
+                if srt_active && e.srt.mode == SrtMode::Caller && e.srt.host.trim().is_empty() {
                     h.push(warn("Kein Ziel eingetragen – gesendet wird an diesen Rechner (127.0.0.1)."));
                 }
                 if let (TsMuxer::Lz, Some(what)) = (e.ts.muxer, e.needs_mpegtsmux()) {
@@ -1169,14 +1177,17 @@ impl Config {
                         h.push(warn(&format!("TS-Rate {} kbit/s ist knapp: Bild und Ton brauchen mit Verpackung etwa {need} kbit/s.", e.ts.cbr_kbps)));
                     }
                 }
-                if e.srt.mode == SrtMode::Listener {
+                if srt_active && e.srt.mode == SrtMode::Listener {
                     h.push(info(&format!("Wartet auf Port {} auf eine Gegenstelle (Listener).", e.srt.port)));
                 }
-                if !e.srt.passphrase.is_empty() && !(10..=79).contains(&e.srt.passphrase.chars().count()) {
+                if srt_active && !e.srt.passphrase.is_empty() && !(10..=79).contains(&e.srt.passphrase.chars().count()) {
                     h.push(warn("SRT-Passwort muss 10 bis 79 Zeichen lang sein, sonst lehnt libsrt ab."));
                 }
-                if e.rtmp.enabled && e.rtmp.url.trim().is_empty() {
+                if e.rtmp.enabled && !e.rtmp.local_test && e.rtmp.url.trim().is_empty() {
                     h.push(warn("RTMP ist eingeschaltet, aber ohne Ziel-URL – RTMP bleibt aus."));
+                }
+                if e.rtmp.enabled && e.rtmp.portrait && !crate::portrait::active(e) {
+                    h.push(warn("9:16 bleibt aus. Zwei verschiedene vollständige RTMP(S)-Ziele und H.264 in 16:9, SDR, 8 Bit progressiv wählen."));
                 }
                 if e.rtmp.enabled && e.video.codec == Codec::H265 {
                     h.push(warn("RTMP überträgt hier nur H.264 – bei H.265 bleibt RTMP aus."));

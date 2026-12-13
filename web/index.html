@@ -9,12 +9,16 @@
   try { const t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}
 </script>
 </head>
-<body>
+<body class="quick">
 <header class="top">
   <div class="brand" aria-label="lz streamer"><span>lz<span class="tally-dot logo" aria-hidden="true"></span></span><span class="word">streamer</span></div>
   <div class="seg" role="group" aria-label="Ansicht" id="view-seg">
     <button type="button" data-view="betrieb" aria-pressed="true">Betrieb</button>
     <button type="button" data-view="verwaltung" aria-pressed="false">Verwaltung</button>
+  </div>
+  <div id="setup-mode" class="seg" role="group" aria-label="Einrichtung">
+    <button type="button" id="mode-quick" aria-pressed="true">Schnellstart</button>
+    <button type="button" id="mode-advanced" aria-pressed="false">Erweitert</button>
   </div>
   <div class="seg" role="group" aria-label="Rolle" id="role-seg">
     <button type="button" data-role="encoder" aria-pressed="true">Senden</button>
@@ -36,69 +40,16 @@
     <section class="card stage appear" style="--i:0" aria-labelledby="stage-title">
       <div class="screen">
         <img id="preview" alt="Vorschau des Bildes" hidden>
-        <p class="empty" id="preview-empty">Vorschau erscheint, sobald der Kanal läuft.</p>
-        <div class="chips"><span class="chip" id="chip-live" hidden data-s="live">Live</span><span class="chip" id="chip-signal" hidden></span><span class="chip" id="chip-cc" data-s="ok" hidden>CC</span></div>
+        <div id="portrait-frame" aria-hidden="true" hidden></div>
+        <p class="empty" id="preview-empty">Eingang wird geöffnet …</p>
+        <div class="chips"><span class="chip" id="chip-preview" hidden>Vorschau · nicht live</span><span class="chip" id="chip-live" hidden data-s="live">Live</span><span class="chip" id="chip-signal" hidden></span><span class="chip" id="chip-cc" data-s="ok" hidden>CC</span></div>
         <p class="caption-line" id="caption-line" hidden></p>
       </div>
       <div class="stage-body">
-        <div class="stage-line">
-          <h1 id="stage-title">Bereit</h1>
-          <span class="chip" id="chip-peer" hidden></span>
-        </div>
-        <p class="stage-sub" id="stage-sub">Eingang wird gesucht …</p>
-        <form class="caption-send" id="caption-send" hidden>
-          <input class="input" id="caption-text" placeholder="Untertitel senden …" autocomplete="off">
-          <button class="btn btn--soft" type="submit">Senden</button>
-        </form>
-        <form class="caption-send" id="caption-send2" hidden>
-          <input class="input" id="caption-text2" placeholder="Zweite Sprache (CC3) senden …" autocomplete="off">
-          <button class="btn btn--soft" type="submit">Senden</button>
-        </form>
-        <div class="actions">
-          <div class="main-action"><button type="button" class="btn btn--primary" id="btn-main">Senden starten</button></div>
-          <button type="button" class="btn btn--soft" id="btn-signal" hidden aria-pressed="false" title="Sperrt den Eingang, damit das Standbild übernimmt">Signalverlust testen</button>
-        </div>
-      </div>
-    </section>
-
-    <section class="tiles appear" style="--i:1" id="tiles" aria-label="Kennzahlen"></section>
-
-    <section class="card appear" style="--i:2" id="audio-card" aria-labelledby="au-title" hidden>
-      <h2 id="au-title">Ton <small>EBU R 128</small></h2>
-      <div class="meters" id="meters"></div>
-    </section>
-
-    <section class="card appear" style="--i:2" id="ctl-card" aria-labelledby="ctl-title" hidden>
-      <h2 id="ctl-title">Schalter <small>live, ohne Neustart</small></h2>
-      <div class="ctl-list" id="ctl-list"></div>
-    </section>
-
-    <section class="card appear" style="--i:2" id="gfx-card" aria-labelledby="gfx-title" hidden>
-      <h2 id="gfx-title">Grafik <small>OGraf, Ebene 2</small></h2>
-      <div class="gfx-ctl">
-        <label><span>Grafik</span><select class="input" id="gfx-id"></select></label>
-        <label class="gfx-data"><span>Inhalt (JSON)</span><textarea class="input" id="gfx-data" rows="3" spellcheck="false"></textarea></label>
-        <div class="gfx-btns">
-          <button type="button" class="btn btn--primary" data-gfx="show">Einblenden</button>
-          <button type="button" class="btn btn--soft" data-gfx="prev">Zurück</button>
-          <button type="button" class="btn btn--soft" data-gfx="next">Weiter</button>
-          <button type="button" class="btn btn--soft" data-gfx="update">Aktualisieren</button>
-          <button type="button" class="btn btn--soft" data-gfx="stop">Ausblenden</button>
-        </div>
-        <p class="hint" id="gfx-state"></p>
-      </div>
-    </section>
-
-  </div>
-
-  <div class="col-b">
-    <!-- Encoder -->
-    <section class="card appear" style="--i:3" id="enc-form" aria-labelledby="enc-title">
-      <h2 id="enc-title">Senden</h2>
-      <div class="form">
-        <p class="group-title">Eingang</p>
+        <fieldset class="form" id="source-settings" hidden>
+        <legend class="group-title">Bildquelle</legend>
         <div class="row2">
-          <label class="field"><span>Quelle</span>
+          <label class="field"><span>Eingang</span>
             <select class="input" data-path="encoder.input.kind">
               <option value="auto">Automatisch</option><option value="decklink">DeckLink / UltraStudio</option><option value="test">Testbild</option><option value="file">Videodatei (Echtzeit)</option><option value="uvc">USB-Video (UVC, z. B. AJA U-TAP)</option>
               <option value="srt">SRT</option><option value="udp">UDP (MPEG-TS)</option><option value="rtp">RTP (MPEG-TS)</option><option value="rtmp">RTMP abholen</option>
@@ -150,7 +101,115 @@
         <label class="field" id="enc-device-field" hidden><span>Gerät</span><select class="input" data-path="encoder.input.device" data-num id="enc-device"></select></label>
         <p class="hint" id="detected"></p>
 
+        </fieldset>
+        <div class="stage-line">
+          <h1 id="stage-title">Bereit</h1>
+          <span class="chip" id="chip-peer" hidden></span>
+        </div>
+        <p class="stage-sub" id="stage-sub">Eingang wird gesucht …</p>
+        <form class="caption-send" id="caption-send" hidden>
+          <input class="input" id="caption-text" placeholder="Untertitel senden …" autocomplete="off">
+          <button class="btn btn--soft" type="submit">Senden</button>
+        </form>
+        <form class="caption-send" id="caption-send2" hidden>
+          <input class="input" id="caption-text2" placeholder="Zweite Sprache (CC3) senden …" autocomplete="off">
+          <button class="btn btn--soft" type="submit">Senden</button>
+        </form>
+        <div class="actions">
+          <div class="main-action"><button type="button" class="btn btn--primary" id="btn-main">Senden starten</button></div>
+          <button type="button" class="btn btn--soft" id="btn-signal" hidden aria-pressed="false" title="Sperrt den Eingang, damit das Standbild übernimmt">Signalverlust testen</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="tiles appear" style="--i:1" id="tiles" aria-label="Kennzahlen"></section>
+
+    <section class="card appear" style="--i:2" id="audio-card" aria-labelledby="au-title" hidden>
+      <h2 id="au-title">Ton <small>EBU R 128</small></h2>
+      <div class="meters" id="meters"></div>
+    </section>
+
+    <section class="card appear" style="--i:2" id="ctl-card" aria-labelledby="ctl-title" hidden>
+      <h2 id="ctl-title">Schalter <small>live, ohne Neustart</small></h2>
+      <div class="ctl-list" id="ctl-list"></div>
+    </section>
+
+    <section class="card appear" style="--i:2" id="gfx-card" aria-labelledby="gfx-title" hidden>
+      <h2 id="gfx-title">Grafik <small>OGraf, Ebene 2</small></h2>
+      <div class="gfx-ctl">
+        <label><span>Grafik</span><select class="input" id="gfx-id"></select></label>
+        <label class="gfx-data"><span>Inhalt (JSON)</span><textarea class="input" id="gfx-data" rows="3" spellcheck="false"></textarea></label>
+        <div class="gfx-btns">
+          <button type="button" class="btn btn--primary" data-gfx="show">Einblenden</button>
+          <button type="button" class="btn btn--soft" data-gfx="prev">Zurück</button>
+          <button type="button" class="btn btn--soft" data-gfx="next">Weiter</button>
+          <button type="button" class="btn btn--soft" data-gfx="update">Aktualisieren</button>
+          <button type="button" class="btn btn--soft" data-gfx="stop">Ausblenden</button>
+        </div>
+        <p class="hint" id="gfx-state"></p>
+      </div>
+    </section>
+
+  </div>
+
+  <div class="col-b">
+    <section class="card youtube appear" aria-labelledby="yt-heading">
+      <div class="yt-head">
+        <h2 id="yt-heading">Stream einrichten</h2>
+        <a id="yt-studio" hidden href="https://studio.youtube.com/" target="_blank" rel="noopener noreferrer">Studio öffnen ↗</a>
+      </div>
+      <form id="yt-form" autocomplete="off">
+        <fieldset class="form" id="yt-fields">
+          <label class="field"><span>Preset</span>
+            <select class="input" id="destination">
+              <option value="local">Lokaler Test · ohne Upload</option>
+              <option value="youtube">YouTube Live</option>
+              <option value="twitch">Twitch</option>
+              <option value="facebook">Facebook Live</option>
+              <option value="vimeo">Vimeo Live</option>
+              <option value="custom">Eigenes RTMP(S)-Ziel</option>
+            </select></label>
+          <div class="form" id="target-fields">
+          <label class="field"><span>Stream-URL</span>
+            <input id="yt-url" class="input" type="url" placeholder="rtmps://server/live" required spellcheck="false" autocapitalize="off" value="rtmps://a.rtmps.youtube.com/live2"></label>
+          <div class="field">
+            <label for="yt-key">Stream-Key</label>
+            <div class="key-field">
+              <input id="yt-key" class="input" type="password" required autocomplete="new-password" spellcheck="false" placeholder="Stream-Key einfügen">
+              <button type="button" class="btn btn--soft" id="yt-reveal" aria-pressed="false">Zeigen</button>
+            </div>
+            <p class="hint" id="key-hint"></p>
+          </div>
+          </div>
+          <label class="field"><span>Bildqualität</span>
+            <select id="yt-quality" class="input">
+              <option value="1080p30">Full HD · 1080p30 · Standard</option>
+              <option value="1080p50">Full HD · 1080p50 · Für 50-Hz-Kameras</option>
+              <option value="1080p60">Full HD · 1080p60 · Sport</option>
+              <option value="720p30">HD · 720p30 · Weniger Upload</option>
+            </select></label>
+          <div class="yt-portrait">
+            <label class="switch"><input type="checkbox" id="yt-dual"> Auch im Hochformat senden</label>
+            <div class="form" id="yt-portrait-options" hidden>
+              <label class="field"><span>Zweiter Stream-Key für 9:16</span>
+                <input id="yt-key2" class="input" type="password" autocomplete="new-password" placeholder="Separater Schlüssel für Hochformat"></label>
+              <label class="switch"><input type="checkbox" id="yt-follow" checked> Bewegung automatisch folgen</label>
+              <p class="hint">In Studio für Hochformat „Encoder“ wählen. Der Rahmen zeigt den Startausschnitt.</p>
+            </div>
+          </div>
+          <p id="yt-summary" class="hint"></p>
+        </fieldset>
+        <p id="yt-error" class="banner" role="alert" hidden></p>
+        <button type="submit" class="btn btn--primary" id="yt-start" disabled>Stream starten</button>
+        <p class="hint" id="yt-note">Der Stream-Key wird beim Start auf diesem Rechner gespeichert.</p>
+      </form>
+    </section>
+    <!-- Encoder -->
+    <section class="card appear" style="--i:3" id="enc-form" aria-labelledby="enc-title">
+      <h2 id="enc-title">Ausgabe</h2>
+      <div class="form">
         <p class="group-title">Ziel (SRT)</p>
+        <label class="switch" data-show-mode="encoder.rtmp.enabled=true"><input type="checkbox" data-path="encoder.rtmp.skip_srt"> Hauptausgang SRT bei RTMP abschalten</label>
         <div class="seg" role="group" aria-label="SRT-Modus" data-seg="encoder.srt.mode">
           <button type="button" data-v="caller">An Ziel senden</button>
           <button type="button" data-v="listener">Auf Gegenstelle warten</button>
@@ -169,7 +228,7 @@
               <option value="640x360@25">360p25 (schmal)</option>
               <option value="960x540@25">540p25</option>
               <option value="960x540@50">540p50</option>
-              <option value="1280x720@50">720p50</option>
+              <option value="1280x720@30">720p30</option><option value="1280x720@50">720p50</option>
               <option value="1920x1080@25">1080p25</option>
               <option value="1920x1080@30">1080p30</option>
               <option value="1920x1080@50">1080p50</option>
@@ -345,7 +404,19 @@
             <label class="field"><span>Text im Standbild</span><input class="input" data-path="encoder.standby.text"></label>
             <p class="group-title">Zusätzlich RTMP</p>
             <label class="switch"><input type="checkbox" data-path="encoder.rtmp.enabled"> RTMP senden (nur H.264)</label>
+            <label class="switch" data-show-mode="encoder.rtmp.enabled=true"><input type="checkbox" data-path="encoder.rtmp.local_test"> Lokaler Encodertest statt RTMP-Upload</label>
             <label class="field" data-show-mode="encoder.rtmp.enabled=true"><span>RTMP-Ziel mit Stream-Key</span><input class="input" type="password" data-path="encoder.rtmp.url" autocomplete="off" placeholder="rtmp://server/app/key"></label>
+            <div data-show-mode="encoder.rtmp.enabled=true">
+              <label class="switch"><input type="checkbox" data-path="encoder.rtmp.portrait"> Zusätzlich 9:16 senden · YouTube Dual Stream</label>
+              <div data-show-mode="encoder.rtmp.portrait=true">
+                <label class="field"><span>Hochformat · zweites Ziel mit eigenem Stream-Key</span>
+                  <input class="input" type="password" data-path="encoder.rtmp.portrait_url" autocomplete="off" placeholder="rtmps://server/live2/key"></label>
+                <label class="field"><span>Bildmitte in % von links · 50 = mittig</span>
+                  <input class="input" type="range" min="0" max="100" step="1" data-num data-path="encoder.rtmp.center_pct"></label>
+                <label class="switch"><input type="checkbox" data-path="encoder.rtmp.follow_motion"> Stärkster Bewegung folgen</label>
+                <p class="hint">720 × 1280 aus 16:9 SDR, 8 Bit progressiv. In YouTube Studio für Hochformat „Encoder“ wählen. Der Rahmen zeigt den Ausschnitt. Einstellungen vor Sendestart ändern, da der Kanal neu startet.</p>
+              </div>
+            </div>
           </div>
         </details>
         <ul class="hints" id="enc-hints"></ul>

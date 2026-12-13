@@ -53,6 +53,7 @@ struct State {
 
 pub struct Supervisor {
     state: Mutex<State>,
+    monitor: Mutex<Option<crate::monitor::Monitor>>,
     wake: Notify,
     exe: PathBuf,
     pub config_path: PathBuf,
@@ -98,6 +99,7 @@ impl Supervisor {
                 ever_connected: false,
                 pid: None,
             }),
+            monitor: Mutex::new(None),
             wake: Notify::new(),
             exe,
             config_path,
@@ -195,7 +197,42 @@ impl Supervisor {
         Ok(())
     }
 
+    pub async fn input_preview(self: &Arc<Self>, devices: &[crate::devices::CaptureDevice]) -> Option<Vec<u8>> {
+        // Lock order matches start(). No new capture can race the handoff to the child.
+        let mut slot = self.monitor.lock().await;
+        let cfg = {
+            let st = self.state.lock().await;
+            if st.desired || st.pid.is_some() || st.config.role != Role::Encoder { return None; }
+            st.config.encoder.clone()
+        };
+        let input = crate::devices::resolve_input(&cfg.input, devices);
+        let source = crate::monitor::Monitor::source(&cfg, &input);
+        if !slot.as_ref().is_some_and(|m| m.matches(&source)) {
+            let needs_timer = slot.is_none();
+            slot.take();
+            *slot = crate::monitor::Monitor::open(source);
+            slot.as_ref()?;
+            if !needs_timer { return slot.as_mut()?.jpeg(); }
+            let weak = Arc::downgrade(self);
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                    let Some(sup) = weak.upgrade() else { break };
+                    let mut guard = sup.monitor.lock().await;
+                    let Some(m) = guard.as_ref() else { break };
+                    if m.requested.elapsed() >= Duration::from_secs(3) {
+                        guard.take();
+                        break;
+                    }
+                }
+            });
+        }
+        slot.as_mut()?.jpeg()
+    }
+
     pub async fn start(&self) {
+        let mut monitor = self.monitor.lock().await;
+        monitor.take();
         let mut st = self.state.lock().await;
         if !st.desired {
             st.desired = true;
@@ -450,4 +487,23 @@ impl ChannelSet {
         }
         out
     }
+}
+
+#[tokio::test]
+async fn idle_preview_releases_source_before_start() {
+    gstreamer::init().unwrap();
+    let dir = std::env::temp_dir();
+    let sup = Supervisor::new(Config::default(), dir.join("unused.json"), dir.clone(), dir);
+    let mut jpeg = None;
+    for _ in 0..50 {
+        jpeg = sup.input_preview(&[]).await;
+        if jpeg.is_some() { break; }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(jpeg.is_some());
+    assert!(!sup.snapshot().await.running);
+    sup.start().await;
+    assert!(sup.monitor.lock().await.is_none());
+    assert!(sup.input_preview(&[]).await.is_none());
+    sup.stop().await;
 }

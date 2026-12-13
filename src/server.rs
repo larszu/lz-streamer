@@ -70,7 +70,7 @@ type S = State<Arc<App>>;
 
 const INDEX: &str = include_str!("../web/index.html");
 const CSS: &str = include_str!("../web/app.css");
-const JS: &str = include_str!("../web/app.js");
+const JS: &str = concat!(include_str!("../web/presets.js"), "\n", include_str!("../web/app.js"));
 const HLS_JS: &str = include_str!("../web/vendor/hls.min.js");
 const HLS_TEST: &str = include_str!("../web/hls-test.html");
 const FONT: &[u8] = include_bytes!("../web/fonts/public-sans-latin-wght-normal.woff2");
@@ -117,6 +117,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/devices/refresh", post(refresh_devices))
         .route("/api/devices/uvc", get(uvc_devices))
         .route("/api/preview.jpg", get(preview))
+        .route("/api/input.jpg", get(input_preview))
         // Verwaltung
         .route("/api/presets", get(presets).post(save_preset))
         .route("/api/presets/{name}", delete(delete_preset))
@@ -396,6 +397,13 @@ async fn get_config(State(app): S) -> impl IntoResponse {
 
 async fn put_config(State(app): S, Json(mut cfg): Json<Config>) -> Response {
     crate::relay::keep_secrets(&mut cfg, &app.sup.config().await);
+    let r = &cfg.encoder.rtmp;
+    if r.url.contains(crate::relay::MASK) || r.portrait_url.contains(crate::relay::MASK) {
+        return err(StatusCode::BAD_REQUEST, "Bitte den Stream-Key erneut eingeben.");
+    }
+    if r.enabled && r.portrait && r.skip_srt && r.url == r.portrait_url {
+        return err(StatusCode::BAD_REQUEST, "Für Hochformat einen anderen Stream-Key verwenden.");
+    }
     match app.sup.set_config(cfg).await {
         Ok(()) => {
             app.sync_channels(false).await;
@@ -438,7 +446,29 @@ async fn channel_preview(State(app): S, Path(n): Path<usize>) -> Response {
     }
 }
 
+fn valid_stream_target(value: &str) -> bool {
+    let Ok(uri) = value.trim().parse::<hyper::Uri>() else { return false };
+    if !matches!(uri.scheme_str(), Some("rtmp" | "rtmps")) || uri.host().is_none() { return false; }
+    uri.path().trim_matches('/').contains('/')
+}
+
 async fn start(State(app): S) -> Response {
+    let cfg = app.sup.config().await;
+    if cfg.role == crate::config::Role::Encoder {
+        let e = &cfg.encoder;
+        let r = &e.rtmp;
+        if r.enabled && !r.local_test {
+            if !app.caps.rtmp || e.video.codec != crate::config::Codec::H264 {
+                return err(StatusCode::BAD_REQUEST, "RTMP benötigt H.264, flvmux und rtmp2sink.");
+            }
+            if !valid_stream_target(&r.url) || (r.portrait && !valid_stream_target(&r.portrait_url)) {
+                return err(StatusCode::BAD_REQUEST, "Stream-Key fehlt oder Ziel ist ungültig. Adresse und Key im Schnellstart eingeben.");
+            }
+        }
+        if !r.skip_srt && e.srt.host.trim().to_ascii_lowercase().starts_with("rtmp") {
+            return err(StatusCode::BAD_REQUEST, "RTMP-Adresse im SRT-Feld. Bitte im Schnellstart das passende Ziel wählen.");
+        }
+    }
     app.sup.start().await;
     ok()
 }
@@ -536,6 +566,14 @@ async fn refresh_devices(State(app): S) -> impl IntoResponse {
     Json(list)
 }
 
+async fn input_preview(State(app): S) -> Response {
+    let devices = app.devices.read().await.clone();
+    match app.sup.input_preview(&devices).await {
+        Some(b) => ([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "no-store")], b).into_response(),
+        None => StatusCode::NO_CONTENT.into_response(),
+    }
+}
+
 async fn preview(State(app): S) -> Response {
     match tokio::fs::read(&app.sup.preview_path).await {
         Ok(b) => ([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "no-store")], b).into_response(),
@@ -631,7 +669,7 @@ fn mask_secrets(v: &mut serde_json::Value) {
     match v {
         serde_json::Value::Object(m) => {
             for (k, x) in m.iter_mut() {
-                let secret = ["passphrase", "password", "stream_key", "key", "token"].iter().any(|s| k == s) || (k == "url" && x.as_str().is_some_and(|u| u.starts_with("rtmp")));
+                let secret = ["passphrase", "password", "stream_key", "key", "token", "portrait_url"].iter().any(|s| k == s) || (k == "url" && x.as_str().is_some_and(|u| u.trim_start().to_ascii_lowercase().starts_with("rtmp")));
                 if secret && x.as_str().is_some_and(|s| !s.is_empty()) {
                     *x = json!("•••");
                 } else {

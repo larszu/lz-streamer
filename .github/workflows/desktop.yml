@@ -1,0 +1,108 @@
+name: Desktop
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [packaging/release-version]
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: version
+        run: |
+          tag=$(cat packaging/release-version)
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then tag="$GITHUB_REF_NAME"; fi
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - run: node --test tests/presets.cjs
+  windows:
+    needs: version
+    uses: ./.github/workflows/release-windows.yml
+    with:
+      version: ${{ needs.version.outputs.tag }}
+  unix:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: python3 packaging/version.py "${{ needs.version.outputs.tag }}"
+      - name: GStreamer (macOS)
+        if: runner.os == 'macOS'
+        run: brew install gstreamer ffmpeg
+      - name: GStreamer (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev gstreamer1.0-tools gstreamer1.0-plugins-{base,good,bad,ugly} gstreamer1.0-libav ffmpeg
+      - run: cargo build --release --locked
+      - run: target/release/lz-streamer --version
+      - name: GStreamer Rust plugins (Linux)
+        if: runner.os == 'Linux'
+        uses: actions/checkout@v5
+        with:
+          repository: GStreamer/gst-plugins-rs
+          ref: 49e4a1438dd8ff1c3c7be07e48c95a02b20a0707
+          path: target/gst-rs
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: |
+          cargo build --manifest-path target/gst-rs/Cargo.toml --release --locked -p gst-plugin-fallbackswitch -p gst-plugin-audiofx
+          mkdir -p target/plugins
+          cp target/gst-rs/target/release/libgst{fallbackswitch,rsaudiofx}.so target/plugins/
+          echo "GST_PLUGIN_PATH=$PWD/target/plugins" >> "$GITHUB_ENV"
+      - run: |
+          gst-inspect-1.0 fallbackswitch >/dev/null
+          gst-inspect-1.0 ebur128level >/dev/null
+          cargo test --release --locked --lib portrait
+          cargo test --release --locked --test quick_start
+      - if: runner.os == 'macOS'
+        run: |
+          cargo test --release --locked --test roundtrip portrait_and_landscape
+          packaging/macos.sh
+      - if: runner.os == 'Linux'
+        run: |
+          packaging/linux.sh
+          sudo dpkg -i target/desktop/*.deb
+          lz-streamer --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lz-streamer-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            target/desktop/*.zip
+            target/desktop/*.pkg
+            target/desktop/*.deb
+          if-no-files-found: error
+  release:
+    needs: [version, windows, unix]
+    if: github.ref == 'refs/heads/main' || github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lz-streamer-*
+          merge-multiple: true
+          path: dist
+      - name: Release mit allen drei Installern veröffentlichen
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          test -s "dist/lz-streamer-${TAG#v}-macos-arm64.pkg"
+          test -s "dist/lz-streamer-${TAG#v}-windows-x64-setup.exe"
+          test -s "dist/lz-streamer-${TAG#v}-linux-amd64.deb"
+          (cd dist && sha256sum -- * > SHA256SUMS)
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "LZ Streamer $TAG" --notes-file packaging/RELEASE.md

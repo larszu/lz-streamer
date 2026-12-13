@@ -9,6 +9,8 @@ const fmt0 = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 });
 let cfg = null;          // aktuelle Konfiguration (Quelle der Wahrheit: Formular)
 let last = null;         // letzter /api/state
 let saveTimer = 0;
+let pendingSave = Promise.resolve();
+let quick = true, busy = false, setupChoice = null;
 
 // ---------- Darstellung ----------
 function setTheme(t) {
@@ -64,6 +66,9 @@ function applyVisibility() {
   const role = cfg.role;
   $$('[data-role]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.role === role)));
   $('#enc-form').hidden = role !== 'encoder';
+  $('#source-settings').hidden = role !== 'encoder';
+  $('#setup-mode').hidden = role !== 'encoder' || view !== 'betrieb';
+  document.body.classList.toggle('quick', quick && role === 'encoder');
   $('#dec-form').hidden = role !== 'decoder';
   $('#enc-device-field').hidden = ['test', 'file', 'srt', 'udp', 'rtp', 'rtmp'].includes(cfg.encoder.input.kind);
 }
@@ -75,18 +80,28 @@ function readField(el) {
 }
 
 function changed(path, value) {
+  if (quick && path === 'encoder.input.kind' && value === 'uvc') {
+    cfg.encoder.input.uvc_audio = true;
+    $('[data-path="encoder.input.uvc_audio"]').checked = true;
+  }
   set(cfg, path, value);
   applyVisibility();
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(save, 450);
+  saveTimer = setTimeout(() => save(), 450);
 }
 
-async function save() {
-  const r = await fetch('/api/config', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(cfg) });
-  if (!r.ok) { toast('Speichern fehlgeschlagen'); return; }
-  cfg = await (await fetch('/api/config')).json(); // normalisiert (z. B. eingefügte srt://-Adresse)
-  fillForm();
-  if (last?.runtime?.running) toast('Gespeichert – Kanal startet mit den neuen Einstellungen neu');
+function save(next = cfg) {
+  const body = JSON.stringify(next), original = JSON.stringify(cfg);
+  // Serialize writes so that a slow source change cannot undo the start preset.
+  pendingSave = pendingSave.then(async () => {
+    const r = await fetch('/api/config', { method: 'PUT', headers: { 'content-type': 'application/json' }, body });
+    if (!r.ok) throw new Error();
+    const saved = await api('GET', '/api/config');
+    if (original === JSON.stringify(cfg) || busy) { cfg = saved; fillForm(); }
+    if (last?.runtime?.running) toast('Gespeichert – Kanal startet mit den neuen Einstellungen neu');
+    return true;
+  }).catch(() => { toast('Speichern fehlgeschlagen'); return false; });
+  return pendingSave;
 }
 
 for (const el of $$('[data-path]')) {
@@ -127,9 +142,11 @@ $$('[data-role]').forEach(b => b.addEventListener('click', () => {
 // ---------- Aktionen ----------
 $('#btn-main').addEventListener('click', async () => {
   const running = last?.runtime?.running;
-  if (!running) { clearTimeout(saveTimer); await save(); }
-  await fetch(running ? '/api/stop' : '/api/start', { method: 'POST' });
-  poll();
+  try {
+    if (!running && last.user.role !== 'operator') { clearTimeout(saveTimer); if (!await save()) return; }
+    await api('POST', running ? '/api/stop' : '/api/start');
+    poll();
+  } catch (e) { toast(e.message); }
 });
 $('#btn-signal').addEventListener('click', async e => {
   const lost = e.currentTarget.getAttribute('aria-pressed') !== 'true';
@@ -152,7 +169,13 @@ function dur(s) {
 function render(st) {
   last = st;
   const rt = st.runtime, s = rt.status, role = st.config.role;
-  if (!cfg) { cfg = st.config; fillForm(); }
+  if (!cfg) {
+    cfg = structuredClone(st.config);
+    const r = cfg.encoder.rtmp;
+    setSetup(setupChoice ?? (cfg.role === 'encoder' && (!rt.running || r.skip_srt || r.enabled)));
+    loadPreset();
+    fillForm();
+  }
 
   // fehlende Bausteine
   $('#missing').hidden = !st.missing.length;
@@ -210,15 +233,7 @@ function render(st) {
     : !s ? (rt.last_error ? `Letzter Fehler: ${rt.last_error}` : 'Kanal startet …')
     : role === 'encoder' ? `${s.input} · ${s.encoder_label}${s.rtmp ? ' · RTMP ' + s.rtmp : ''}` : `${s.input}${s.resolution ? ' · ' + s.resolution : ''}`;
 
-  // Vorschau
-  const img = $('#preview');
-  if (live) {
-    const u = `/api/preview.jpg?t=${Date.now()}`;
-    const probe = new Image();
-    probe.onload = () => { img.src = u; img.hidden = false; $('#preview-empty').hidden = true; };
-    probe.src = u;
-  } else { img.hidden = true; $('#preview-empty').hidden = false; }
-
+  updatePreview(st);
   // Kennzahlen
   const q = s?.srt;
   const lostState = q && q.lost > 0 ? 'warn' : '';
@@ -457,6 +472,7 @@ $$('[data-view]').forEach(b => b.addEventListener('click', () => {
   $('#view-betrieb').hidden = view !== 'betrieb';
   $('#view-verwaltung').hidden = view !== 'verwaltung';
   $('#role-seg').hidden = view !== 'betrieb';
+  $('#setup-mode').hidden = view !== 'betrieb' || cfg?.role !== 'encoder';
   if (view === 'verwaltung') loadAdmin();
 }));
 
@@ -1060,3 +1076,222 @@ function renderUploads(st) {
 }
 const _render9u = render;
 render = function (st) { _render9u(st); renderUploads(st); };
+
+// One monitor for both setup modes. Never show a frame from the last broadcast.
+let previewMode = '', previewBusy = false, previewGeneration = 0, lastPicture = 0;
+function updatePreview(st) {
+  const rt = st.runtime;
+  const mode = rt.running ? (rt.status ? 'program' : '') :
+    st.config.role === 'encoder' ? 'input' + JSON.stringify(st.config.encoder.input) : '';
+  if (mode !== previewMode) {
+    previewMode = mode;
+    previewGeneration++;
+    lastPicture = 0;
+    $('#preview').hidden = true;
+    $('#preview-empty').hidden = false;
+    $('#preview-empty').textContent = mode ? 'Bild wird geladen …' : rt.running ? 'Kanal startet …' : 'Vorschau nach Empfangsstart';
+    refreshPicture();
+  }
+  $('#chip-preview').hidden = !mode.startsWith('input');
+  $('#chip-preview').textContent = st.detected_input.startsWith('Testbild') ? 'Testbild · nicht live' : 'Vorschau · nicht live';
+  const frame = $('#portrait-frame');
+  const left = rt.running ? rt.status?.portrait_left_pct :
+    (quick ? $('#destination').value === 'youtube' && $('#yt-dual').checked : cfg.encoder.rtmp.enabled && cfg.encoder.rtmp.portrait)
+      ? Math.min(68.359375, Math.max(0, (quick ? 50 : cfg.encoder.rtmp.center_pct) - 15.8203125)) : null;
+  frame.hidden = st.config.role !== 'encoder' || !Number.isFinite(left);
+  if (!frame.hidden) frame.style.left = left + '%';
+}
+async function refreshPicture() {
+  if (!previewMode || previewBusy || document.hidden || view !== 'betrieb') return;
+  previewBusy = true;
+  const generation = previewGeneration;
+  const img = $('#preview'), empty = $('#preview-empty');
+  let url;
+  try {
+    const endpoint = previewMode === 'program' ? 'preview' : 'input';
+    const r = await fetch('/api/' + endpoint + '.jpg', { cache: 'no-store', signal: AbortSignal.timeout(2500) });
+    if (r.status !== 200) throw new Error();
+    url = URL.createObjectURL(await r.blob());
+    const probe = new Image();
+    probe.src = url;
+    await probe.decode();
+    if (generation !== previewGeneration) return;
+    if (img.src.startsWith('blob:')) URL.revokeObjectURL(img.src);
+    img.src = url;
+    url = null;
+    lastPicture = Date.now();
+    img.hidden = false;
+    empty.hidden = true;
+  } catch {
+    if (generation === previewGeneration && Date.now() - lastPicture > 1200) {
+      img.hidden = true;
+      empty.hidden = false;
+      empty.textContent = 'Kein Bild · Quelle und Anschluss prüfen';
+    }
+  } finally {
+    if (url) URL.revokeObjectURL(url);
+    previewBusy = false;
+  }
+}
+setInterval(refreshPicture, 350);
+
+function setSetup(simple) {
+  quick = simple;
+  $('#mode-quick').setAttribute('aria-pressed', String(simple));
+  $('#mode-advanced').setAttribute('aria-pressed', String(!simple));
+  if (cfg) applyVisibility();
+}
+for (const [id, simple] of [['#mode-quick', true], ['#mode-advanced', false]]) {
+  $(id).onclick = () => {
+    if (!cfg || busy) return;
+    if (simple && !quick) loadPreset();
+    setupChoice = simple;
+    setSetup(simple);
+    if (last) render(last);
+  };
+}
+function loadPreset() {
+  const { rtmp, video } = cfg.encoder;
+  const platform = rtmp.local_test || !rtmp.url ? 'local' : streaming.detect(rtmp.url);
+  $('#destination').value = platform;
+  selectDestination();
+  const current = video.height + 'p' + video.fps;
+  $('#yt-quality').value = rtmp.skip_srt && streaming.profiles[current] ? current : '1080p30';
+  updatePreset();
+}
+function selectDestination() {
+  const id = $('#destination').value;
+  const r = cfg.encoder.rtmp;
+  const [base, key] = streaming.split(r.url);
+  const known = r.url && streaming.detect(r.url) === id && key;
+  $('#yt-url').value = known ? base : streaming.destinations[id].server;
+  $('#yt-key').value = known ? key : '';
+  const [portraitBase, key2] = streaming.split(r.portrait_url);
+  $('#yt-key2').value = known && portraitBase === base ? key2 : '';
+  $('#yt-dual').checked = id === 'youtube' && r.portrait;
+  $('#yt-follow').checked = !r.portrait || r.follow_motion;
+  $('#yt-quality').value = '1080p30';
+  if ($('#yt-key').type === 'text') $('#yt-reveal').click();
+  updatePreset();
+}
+$('#destination').onchange = selectDestination;
+function updatePreset() {
+  const id = $('#destination').value, local = id === 'local', yt = id === 'youtube';
+  const dual = yt && $('#yt-dual').checked;
+  $('#yt-studio').hidden = !yt;
+  $('#target-fields').hidden = local;
+  for (const field of [$('#yt-url'), $('#yt-key')]) field.disabled = local;
+  $('.yt-portrait').hidden = !yt;
+  $('#key-hint').textContent = $('#yt-key').value === '•••' ? 'Schlüssel gespeichert. Zum Ersetzen einen neuen einfügen.' :
+    yt ? 'In YouTube Studio unter „Livestream starten“ den Stream-Key kopieren.' : 'Den Schlüssel vom Streaming-Anbieter einfügen.';
+  $('#yt-reveal').disabled = $('#yt-key').value === '•••';
+  $('#yt-portrait-options').hidden = !dual;
+  $('#yt-key2').required = dual;
+  $('#yt-key2').disabled = !dual;
+  const bitrate = streaming.settings($('#yt-quality').value,id).bitrate_kbps / 1000;
+  $('#yt-summary').textContent = 'H.264 · AAC · ' + (dual ? '16:9 + 9:16' : '16:9') + ' · ' + bitrate * (dual ? 2 : 1) + ' Mbit/s Video';
+  $('#yt-error').hidden = true;
+  if (last) { updatePreview(last); renderSetup(last); }
+}
+$('#yt-form').addEventListener('input', updatePreset);
+$('#yt-reveal').onclick = () => {
+  const input = $('#yt-key'), show = input.type === 'password';
+  input.type = show ? 'text' : 'password';
+  $('#yt-reveal').textContent = show ? 'Verbergen' : 'Zeigen';
+  $('#yt-reveal').setAttribute('aria-pressed', String(show));
+};
+for (const el of [$('#yt-key'), $('#yt-key2')]) {
+  el.onfocus = () => { if (el.value === '•••') el.select(); };
+}
+function youtubeError(message) {
+  $('#yt-error').hidden = false;
+  $('#yt-error').textContent = message;
+}
+$('#yt-form').onsubmit = async event => {
+  event.preventDefault();
+  if (busy || !last || cfg?.role !== 'encoder' || !quick) return;
+  busy = true;
+  const running = last.runtime.running;
+  $('#yt-start').disabled = true;
+  $('#yt-fields').disabled = true;
+  $('#source-settings').disabled = true;
+  try {
+    if (running) {
+      await api('POST', '/api/stop');
+    } else if (last.user.role === 'operator') {
+      await api('POST', '/api/start');
+    } else {
+      if ((!last.caps.rtmp && $('#destination').value !== 'local') || !last.caps.h264.length || !last.caps.aac || !last.caps.standby_switch)
+        throw new Error('GStreamer benötigt RTMP, H.264, AAC und fallbackswitch. Bitte Installation prüfen.');
+      const next = streaming.configure(cfg, {
+        platform: $('#destination').value,
+        base: $('#yt-url').value, key: $('#yt-key').value, key2: $('#yt-key2').value,
+        dual: $('#yt-dual').checked, follow: $('#yt-follow').checked, quality: $('#yt-quality').value,
+      });
+      clearTimeout(saveTimer);
+      if (!await save(next)) throw new Error('Einstellungen konnten nicht gespeichert werden. Der Stream wurde nicht gestartet.');
+      if ($('#yt-key').type === 'text') $('#yt-reveal').click();
+      loadPreset();
+      await api('POST', '/api/start');
+    }
+    $('#yt-error').hidden = true;
+  } catch (error) { youtubeError(error.message || 'Dienst nicht erreichbar.'); }
+  finally {
+    await poll();
+    busy = false;
+    renderSetup(last);
+  }
+};
+
+function renderSetup(st) {
+  const { running, status, last_error } = st.runtime;
+  document.body.classList.toggle('on-air', running);
+  $('#mode-quick').disabled = busy || (running && !st.config.encoder.rtmp.enabled);
+  $('#source-settings').disabled = busy || (quick && running);
+  if (st.config.role !== 'encoder') return;
+  if (!quick) {
+    if (running && status?.rtmp?.includes('Fehler')) {
+      $('#stage-title').textContent = 'RTMP-Verbindung fehlgeschlagen';
+      $('#chip-live').textContent = 'RTMP-Fehler';
+      $('#chip-live').dataset.s = 'warn';
+    } else if (running && st.config.encoder.rtmp.local_test) {
+      $('#chip-live').textContent = 'Test';
+      $('#stage-title').textContent = 'Lokaler Test';
+    }
+    return;
+  }
+  const local = running ? st.config.encoder.rtmp.local_test : $('#destination').value === 'local';
+  const platform = running ? (local ? 'local' : streaming.detect(st.config.encoder.rtmp.url)) : $('#destination').value;
+  const target = streaming.destinations[platform].name;
+  $('#yt-fields').disabled = busy || running || st.user.role === 'operator';
+  $('#yt-form').noValidate = running;
+  $('#yt-heading').textContent = running ? target : 'Stream einrichten';
+  $('#yt-start').disabled = busy;
+  $('#yt-studio').hidden = platform !== 'youtube';
+  $('#yt-start').textContent = busy ? 'Bitte warten …' : local ? (running ? 'Test stoppen' : 'Test starten') : running ? 'Stream stoppen' : 'Stream starten';
+  $('#yt-start').toggleAttribute('data-live', running);
+  $('#yt-note').textContent = local ? 'Prüft Bild, Ton und Encoder auf diesem Rechner. Kein Stream-Key und kein Upload erforderlich.' :
+    running ? 'Prüfe beim Anbieter, ob der Stream für Zuschauer live ist.' :
+    'Beim Start wird der Schlüssel lokal gespeichert. Andere Streaming-Ziele des Hauptkanals werden deaktiviert.';
+  const test = st.detected_input.startsWith('Testbild');
+  $('#detected').textContent = test ? 'Testbild mit Prüfton. Für Kamerabild bitte eine Videoquelle wählen.' :
+    st.config.encoder.input.kind === 'uvc' && !st.config.encoder.input.uvc_audio ? 'USB-Video ohne Ton' : st.detected_input;
+  const testing = local && status?.rtmp === 'Test läuft';
+  const sending = status?.rtmp === 'sendet' || status?.rtmp === '16:9 sendet · 9:16 sendet';
+  const failed = status?.rtmp?.includes('Fehler') || (running && !status && !!last_error);
+  $('#chip-live').hidden = !running || !status;
+  $('#chip-live').textContent = testing ? 'Test · kein Upload' : sending ? 'Sendet' : failed ? 'Fehler' : 'Startet';
+  $('#chip-live').dataset.s = sending ? 'live' : 'warn';
+  $('#stage-title').textContent = !running ? 'Vorschau' : testing ? 'Test läuft' : sending ? 'Sendet an ' + target :
+    failed ? 'Start oder Verbindung fehlgeschlagen' : local ? 'Encoder startet …' : 'Verbindung wird aufgebaut …';
+  $('#stage-sub').textContent = !running ? 'Noch nicht auf Sendung' :
+    status ? [status.input, status.rtmp || 'Kein RTMP-Ausgang', status.audio_tracks?.length ? 'AAC' : 'Keine Tonspur'].join(' · ') :
+      last_error || 'Encoder startet …';
+  if (running) $('#tiles').innerHTML = [
+    tile('Sendezeit', dur(status?.uptime_s)),
+    tile('Bilder/s', status ? fmt.format(status.fps) : dash),
+    tile('Bitrate', status ? fmt.format(status.bitrate_kbps / 1000) : dash, 'Mbit/s'),
+  ].join('');
+}
+const renderAdvanced = render;
+render = function (st) { renderAdvanced(st); renderSetup(st); };

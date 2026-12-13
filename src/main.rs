@@ -186,6 +186,7 @@ fn main() -> Result<()> {
         .init();
     gst::init().context("GStreamer lässt sich nicht starten – ist es installiert?")?;
     let cli = Cli::parse();
+    let desktop = cli.cmd.is_none();
     match cli.cmd.unwrap_or(Cmd::Serve { port: lz_streamer::DEFAULT_PORT, bind: "127.0.0.1".into(), config: None, autostart: false, https: false, osc: "127.0.0.1:4211".into() }) {
         Cmd::Channel { config, preview } => {
             let cfg: Config = serde_json::from_slice(&std::fs::read(&config)?)?;
@@ -308,12 +309,12 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
-        Cmd::Serve { port, bind, config, autostart, https, osc } => serve(port, bind, config_path(config), autostart, https, osc),
+        Cmd::Serve { port, bind, config, autostart, https, osc } => serve(port, bind, config_path(config), autostart, https, osc, desktop),
     }
 }
 
 #[tokio::main]
-async fn serve(port: u16, bind: String, cfg_path: PathBuf, autostart: bool, https: bool, osc: String) -> Result<()> {
+async fn serve(port: u16, bind: String, cfg_path: PathBuf, autostart: bool, https: bool, osc: String, desktop: bool) -> Result<()> {
     let cfg = load_config(&cfg_path);
     let run_dir = std::env::temp_dir().join(format!("lz-streamer-{port}"));
     let data = lz_streamer::admin::DataDir::new(cfg_path.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from(".")));
@@ -346,6 +347,20 @@ async fn serve(port: u16, bind: String, cfg_path: PathBuf, autostart: bool, http
     let listener = tokio::net::TcpListener::bind(&addr).await.with_context(|| format!("Port {addr} belegt?"))?;
     let https = https || ops.settings.lock().await.https;
     tracing::info!("lz-streamer auf {}://{addr} · Konfiguration {}", if https { "https" } else { "http" }, cfg_path.display());
+    if desktop {
+        let url = format!("{}://{addr}/", if https { "https" } else { "http" });
+        #[cfg(target_os = "macos")]
+        let opener = "open";
+        #[cfg(windows)]
+        let opener = "explorer.exe";
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let opener = "xdg-open";
+        tokio::spawn(async move {
+            if tokio::process::Command::new(opener).arg(&url).status().await.is_err() {
+                tracing::warn!("Bitte im Browser öffnen: {url}");
+            }
+        });
+    }
     let shutdown = {
         let sup = sup.clone();
         async move {

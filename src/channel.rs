@@ -39,6 +39,8 @@ pub struct ChannelStatus {
     pub input_format: Option<String>,
     pub srt: SrtSummary,
     pub rtmp: Option<String>,
+    #[serde(default)]
+    pub portrait_left_pct: Option<f64>,
     /// weitere Ausgänge
     pub outputs: Vec<OutputStatus>,
     /// laufende Aufnahmedatei
@@ -285,6 +287,7 @@ pub struct Channel {
     prev_standby: Option<bool>,
     prev_connected: bool,
     rtmp: Option<RtmpSender>,
+    portrait: Option<RtmpSender>,
     stopped: bool,
     recording: Option<String>,
     outputs: Vec<(String, String, String)>,
@@ -847,13 +850,25 @@ impl Channel {
 
     pub fn start_encoder(cfg: &EncoderConfig, devices: &[CaptureDevice], opts: &ChannelOptions) -> Result<Self> {
         let mut cfg_run = cfg.clone();
+        // Keep local rehearsals isolated even when started through the API or scheduler.
+        if cfg.rtmp.enabled && cfg.rtmp.local_test {
+            cfg_run.rtmp.skip_srt = true;
+            cfg_run.rtmp.portrait = false;
+            cfg_run.input.net.mode = crate::config::NetMode::Transcode;
+            cfg_run.outputs.clear();
+            cfg_run.hls.enabled = false;
+            cfg_run.rsp.enabled = false;
+            cfg_run.record.enabled = false;
+            cfg_run.captions.youtube.enabled = false;
+        }
         let mut publisher = None;
         // Untertitelzeilen je Sprache (Rücklesen aus dem 608-Strom): Aufnahme und HLS
         let (cues_main, cues_second): (crate::subtitles::CueStore, crate::subtitles::CueStore) = Default::default();
-        if cfg.hls.enabled && !cfg.hls.dir.trim().is_empty() {
+        if cfg_run.hls.enabled && !cfg_run.hls.dir.trim().is_empty() {
             // eindeutige Kennung je Start: Segmente überschreiben nichts, was ein Player noch lädt
             let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
             cfg_run.hls.generation = format!("{:x}", ms % 0xff_ffff_ffff);
+            let cfg = &cfg_run;
             let resume = crate::hls::prepare_dir(&cfg_run).with_context(|| format!("HLS-Ordner {}", cfg.hls.dir))?;
             let mut tasks: Vec<crate::hlsplaylist::Task> = Vec::new();
             let langs: Vec<crate::hlsvtt::Language> = crate::hlsvtt::names(&cfg_run)
@@ -911,7 +926,7 @@ impl Channel {
         if cfg.standby.pattern == StandbyPattern::Image && !image_ok && !cfg.standby.image_path.is_empty() {
             event(&events, "warn", format!("Standbild {} nicht lesbar – nehme Farbbalken.", cfg.standby.image_path));
         }
-        let rtmp = pipeline::rtmp_active(cfg) && caps::element_available("rtmp2sink");
+        let rtmp = pipeline::rtmp_active(cfg) && (cfg.rtmp.local_test || caps::element_available("rtmp2sink"));
         let record_location = if cfg.record.enabled {
             let dir = if cfg.record.dir.trim().is_empty() {
                 std::env::temp_dir().join("lz-streamer-aufnahmen")
@@ -964,11 +979,11 @@ impl Channel {
                     gst::PadProbeReturn::Ok
                 });
             }
-            let srt = pipeline.by_name("srtout").unwrap();
-            if !cfg.srt.passphrase.is_empty() {
+            let srt = pipeline.by_name("srtout").or_else(|| pipeline.by_name("tscounter")).unwrap();
+            if srt.has_property("passphrase") && !cfg.srt.passphrase.is_empty() {
                 srt.set_property("passphrase", &cfg.srt.passphrase);
             }
-            if !cfg.srt.streamid.is_empty() {
+            if srt.has_property("streamid") && !cfg.srt.streamid.is_empty() {
                 srt.set_property("streamid", &cfg.srt.streamid);
             }
             count_bytes(&srt.static_pad("sink").unwrap(), &counters);
@@ -1044,7 +1059,11 @@ impl Channel {
                 }
             }
             crate::rsp::attach_spool(&pipeline, &cfg.rsp);
-            let rtmp_sender = rtmp.then(|| RtmpSender::new(&pipeline, &cfg.rtmp.url, cfg.audio.enabled && aac.is_some()));
+            let audio = cfg.audio.enabled && aac.is_some();
+            let rtmp_sender = rtmp.then(|| RtmpSender::new(&pipeline, if cfg.rtmp.local_test { "" } else { cfg.rtmp.url.trim() }, audio, None));
+            let portrait_sender = (rtmp && !cfg.rtmp.local_test && crate::portrait::active(cfg)).then(|| {
+                RtmpSender::new(&pipeline, cfg.rtmp.portrait_url.trim(), audio, Some(crate::portrait::Portrait::new(cfg, enc.factory)))
+            });
 
             let e2 = encoded.clone();
             match play_and_wait(&pipeline, move || e2.load(Ordering::Relaxed) > 0, Duration::from_secs(6)) {
@@ -1055,7 +1074,7 @@ impl Channel {
                     event(
                         &events,
                         "ok",
-                        format!("Encoder läuft: {} · {} · SRT {}", enc.label, input.label(), cfg.srt.uri()),
+                        format!("Encoder läuft: {} · {} · {}", enc.label, input.label(), if pipeline.by_name("tscounter").is_some() { "RTMP".into() } else { format!("SRT {}", cfg.srt.uri()) }),
                     );
                     let asr = (cfg.captions.source == crate::config::CaptionSource::Speech).then(|| {
                             let (w, c) = (pipeline.downgrade(), cc.clone());
@@ -1118,6 +1137,7 @@ impl Channel {
                         prev_standby: None,
                         prev_connected: false,
                         rtmp: rtmp_sender,
+                        portrait: portrait_sender,
                         stopped: false,
                         recording: None,
                         asr,
@@ -1164,14 +1184,16 @@ impl Channel {
                                 .collect(),
                         )),
                     };
-                    if let Some(r) = ch.rtmp.as_mut() {
+                    for r in ch.rtmp.iter_mut().chain(ch.portrait.iter_mut()) {
                         r.start(&ch.events);
                     }
                     return Ok(ch);
                 }
                 Err(e) => {
                     let _ = pipeline.set_state(gst::State::Null);
-                    let encoder_fault = e.source == "venc" || e.source.is_empty() || e.text.contains("enc");
+                    // VideoToolbox can reject caps while the upstream source reports the error.
+                    let encoder_fault = e.source == "venc" || e.source.is_empty() || e.text.contains("enc")
+                        || (enc.hardware && e.text.contains("not-negotiated"));
                     if encoder_fault && i + 1 < candidates.len() {
                         event(
                             &events,
@@ -1239,6 +1261,7 @@ impl Channel {
             prev_standby: None,
             prev_connected: false,
             rtmp: None,
+            portrait: None,
             stopped: false,
             recording: None,
             outputs: cfg
@@ -1500,6 +1523,7 @@ impl Channel {
             prev_standby: None,
             prev_connected: false,
             rtmp: None,
+            portrait: None,
             stopped: false,
             recording: None,
             outputs: Vec::new(),
@@ -1707,7 +1731,7 @@ impl Channel {
         if let Some(u) = self.uploader.as_mut() {
             u.stop();
         }
-        if let Some(r) = self.rtmp.as_mut() {
+        for r in self.rtmp.iter_mut().chain(self.portrait.iter_mut()) {
             r.stop();
         }
         if let Some(a) = self.asr.as_mut() {
@@ -1804,7 +1828,7 @@ impl Channel {
             }
         }
 
-        if let Some(r) = self.rtmp.as_mut() {
+        for r in self.rtmp.iter_mut().chain(self.portrait.iter_mut()) {
             r.poll(&self.events);
         }
         // Untertitel: neuen Text melden (Renderer) und Rückfall-Einblendung steuern
@@ -1943,7 +1967,14 @@ impl Channel {
             resolution: self.counters.resolution.lock().unwrap().map(|(w, h)| format!("{w}×{h}")),
             input_format,
             srt,
-            rtmp: self.rtmp.as_ref().map(|r| r.state.clone()),
+            portrait_left_pct: self.portrait.as_ref().and_then(|r| {
+                let crop = r.pipeline.as_ref()?.by_name("reframe")?;
+                Some(100.0 * f64::from(crop.property::<i32>("left")) / f64::from(r.portrait.as_ref()?.width))
+            }),
+            rtmp: self.rtmp.as_ref().map(|r| match &self.portrait {
+                Some(p) => format!("16:9 {} · 9:16 {}", r.state, p.state),
+                None => r.state.clone(),
+            }),
             outputs: self
                 .outputs
                 .iter()
@@ -2086,6 +2117,7 @@ fn to_running_time(buf: &mut gst::BufferRef, seg: &gst::FormattedSegment<gst::Cl
 /// RTMP läuft als eigene kleine Pipeline. Bricht sie ab, versucht sie es
 /// nach einer Pause erneut – SRT läuft davon unberührt weiter.
 struct RtmpSender {
+    portrait: Option<crate::portrait::Portrait>,
     url: String,
     audio: bool,
     main: gst::Pipeline,
@@ -2098,9 +2130,10 @@ struct RtmpSender {
 }
 
 impl RtmpSender {
-    fn new(main: &gst::Pipeline, url: &str, audio: bool) -> Self {
+    fn new(main: &gst::Pipeline, url: &str, audio: bool, portrait: Option<crate::portrait::Portrait>) -> Self {
         let taps: Arc<Mutex<RtmpTaps>> = Arc::default();
-        for (name, is_video) in [("rtmp_v", true), ("rtmp_a", false)] {
+        let names = if portrait.is_some() { ("portrait_v", "portrait_a") } else { ("rtmp_v", "rtmp_a") };
+        for (name, is_video) in [(names.0, true), (names.1, false)] {
             let Some(sink) = main.by_name(name).and_then(|s| s.downcast::<gst_app::AppSink>().ok()) else { continue };
             let t = taps.clone();
             sink.set_callbacks(
@@ -2134,6 +2167,7 @@ impl RtmpSender {
             );
         }
         RtmpSender {
+            portrait,
             url: url.to_string(),
             audio,
             main: main.clone(),
@@ -2146,15 +2180,31 @@ impl RtmpSender {
         }
     }
 
+    fn description(&self) -> String {
+        match &self.portrait {
+            Some(p) => pipeline::rtmp_with_video(&self.url, self.audio, &p.chain()),
+            None => pipeline::rtmp_description(&self.url, self.audio),
+        }
+    }
+
     fn start(&mut self, events: &Events) {
-        let desc = pipeline::rtmp_description(&self.url, self.audio);
-        let p = match gst::parse::launch(&desc).map(|e| e.downcast::<gst::Pipeline>()) {
+        self.start_pipeline(events, &self.description());
+    }
+
+    fn start_pipeline(&mut self, events: &Events, desc: &str) {
+        let p = match gst::parse::launch(desc).map(|e| e.downcast::<gst::Pipeline>()) {
             Ok(Ok(p)) => p,
             _ => {
                 self.state = "Fehler: RTMP-Pipeline nicht baubar".into();
                 return;
             }
         };
+        if let Some(portrait) = &self.portrait {
+            if let Some(enc) = p.by_name("vertical") {
+                set_props(&enc, &portrait.props(), events);
+            }
+            portrait.attach(&p);
+        }
         if let Some(clock) = self.main.clock() {
             p.use_clock(Some(&clock));
         }
@@ -2174,7 +2224,12 @@ impl RtmpSender {
         let get = |n: &str| p.by_name(n).and_then(|e| e.downcast::<gst_app::AppSrc>().ok());
         let (v, a) = (get("v"), get("a"));
         for src in v.iter().chain(a.iter()) {
-            src.set_max_bytes(4_000_000);
+            if self.portrait.is_some() && v.as_ref() == Some(src) {
+                src.set_property("max-buffers", 2u64);
+                src.set_max_bytes(0);
+            } else {
+                src.set_max_bytes(4_000_000);
+            }
             if src.find_property("leaky-type").is_some() {
                 src.set_property_from_str("leaky-type", "downstream");
             }
@@ -2190,9 +2245,14 @@ impl RtmpSender {
             return;
         }
         self.pipeline = Some(p);
+        self.last_bytes = 0;
         self.state = "verbindet".into();
-        force_keyframe(&self.main);
-        event(events, "info", "RTMP verbindet …");
+        if self.portrait.is_none() { force_keyframe(&self.main); }
+        event(events, "info", format!("{} verbindet …", self.label()));
+    }
+
+    fn label(&self) -> &'static str {
+        if self.url.is_empty() { "Lokaler Test" } else if self.portrait.is_some() { "RTMP 9:16" } else { "RTMP" }
     }
 
     fn fail(&mut self, events: &Events, why: String) {
@@ -2206,7 +2266,7 @@ impl RtmpSender {
         }
         self.retry_at = Some(Instant::now() + Duration::from_secs(5));
         self.state = format!("Fehler, neuer Versuch in 5 s: {why}");
-        event(events, "warn", format!("RTMP: {why} – SRT läuft weiter"));
+        event(events, "warn", format!("{}: {why} – neuer Versuch in 5 s", self.label()));
     }
 
     fn poll(&mut self, events: &Events) {
@@ -2214,16 +2274,23 @@ impl RtmpSender {
             let bus = p.bus().unwrap();
             while let Some(msg) = bus.pop() {
                 if let gst::MessageView::Error(err) = msg.view() {
-                    self.fail(events, err.error().to_string());
+                    self.fail(events, format!("Verbindung oder Encoder fehlgeschlagen ({})", err.src().map(|s| s.name().to_string()).unwrap_or_default()));
                     return;
                 }
             }
-            let b = self.bytes.load(Ordering::Relaxed);
-            if b > self.last_bytes {
-                if self.state != "sendet" {
-                    event(events, "ok", "RTMP sendet");
-                }
-                self.state = "sendet".into();
+            // The input pad also sees buffers while RTMP is still connecting.
+            // Count transport bytes for external destinations, not queued FLV.
+            let local = self.url.is_empty();
+            let b = if local {
+                self.bytes.load(Ordering::Relaxed)
+            } else {
+                p.by_name("rtmpout").filter(|sink| sink.has_property("stats")).and_then(|sink| sink.property::<Option<gst::Structure>>("stats"))
+                    .and_then(|stats| stats.get::<u64>("out-bytes-total").ok()).unwrap_or_default()
+            };
+            let state = if local { "Test läuft" } else { "sendet" };
+            if b > self.last_bytes && (local || b > 4096) && self.state != state {
+                event(events, "ok", format!("{} · {state}", self.label()));
+                self.state = state.into();
             }
             self.last_bytes = b;
         } else if self.retry_at.is_some_and(|t| Instant::now() >= t) {
@@ -2298,6 +2365,53 @@ pub fn run_child(cfg: Config, opts: ChannelOptions) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rtmp_transport_reports_bytes() {
+        gst::init().unwrap();
+        let sink = gst::ElementFactory::make("rtmp2sink").build().unwrap();
+        let stats = sink.property::<Option<gst::Structure>>("stats").unwrap();
+        assert_eq!(stats.get::<u64>("out-bytes-total").unwrap(), 0);
+    }
+
+    #[test]
+    fn portrait_simultaneous_flv_outputs() {
+        gst::init().unwrap();
+        if std::process::Command::new("ffprobe").arg("-version").output().is_err() { return; }
+        let main = gst::parse::launch(
+            "videotestsrc is-live=true pattern=ball ! video/x-raw,format=NV12,width=640,height=360,framerate=25/1 ! tee name=t \
+             t. ! queue ! appsink name=portrait_v sync=false async=false \
+             t. ! queue ! x264enc tune=zerolatency key-int-max=25 ! h264parse ! appsink name=rtmp_v sync=false async=false \
+             audiotestsrc is-live=true ! audioconvert ! avenc_aac ! aacparse ! tee name=a \
+             a. ! queue ! appsink name=portrait_a sync=false async=false \
+             a. ! queue ! appsink name=rtmp_a sync=false async=false"
+        ).unwrap().downcast::<gst::Pipeline>().unwrap();
+        let mut cfg = EncoderConfig::default();
+        cfg.video.width = 640;
+        cfg.video.height = 360;
+        cfg.video.fps = 25;
+        cfg.rtmp.follow_motion = true;
+        let mut outputs = [
+            RtmpSender::new(&main, "", true, None),
+            RtmpSender::new(&main, "", true, Some(crate::portrait::Portrait::new(&cfg, "x264enc"))),
+        ];
+        main.set_state(gst::State::Playing).unwrap();
+        let events = Events::default();
+        let files = ["640,360", "720,1280"].map(|size| (size, std::env::temp_dir().join(format!("lz-test-{}-{size}.flv", std::process::id()))));
+        for (r, (_, path)) in outputs.iter_mut().zip(&files) {
+            let output = format!("filesink location={}", pipeline::quote(&path.to_string_lossy()));
+            r.start_pipeline(&events, &r.description().replacen("fakesink", &output, 1));
+        }
+        std::thread::sleep(Duration::from_secs(3));
+        main.set_state(gst::State::Null).unwrap();
+        for r in &mut outputs { r.stop(); }
+        for (size, file) in files {
+            let probe = std::process::Command::new("ffprobe").args(["-v","error","-show_entries","stream=codec_name,width,height","-of","csv=p=0"]).arg(&file).output().unwrap();
+            let _ = std::fs::remove_file(file);
+            let streams = String::from_utf8_lossy(&probe.stdout);
+            assert!(streams.contains(size) && streams.contains("aac") && streams.contains("h264"), "{size}: {streams}");
+        }
+    }
 
     #[test]
     fn child_protocol_roundtrip() {
