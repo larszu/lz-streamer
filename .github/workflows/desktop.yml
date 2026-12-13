@@ -22,6 +22,8 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - run: node --test tests/presets.cjs
   windows:
+    permissions:
+      contents: write
     needs: version
     uses: ./.github/workflows/release-windows.yml
     with:
