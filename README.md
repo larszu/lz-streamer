@@ -1,17 +1,70 @@
-# LZ Streamer
+# LZ Streamer | Live streaming software, SRT encoder and decoder
 
-**Multi-channel video encoding, decoding and streaming for professional AV and broadcast workflows.**
+[Deutsch](README.de.md) · [Download](#installation) · [Quick start](#quick-start) · [YouTube setup](#live-streaming) · [Performance tests](#performance-and-validation) · [Commercial enquiries](#project-and-support)
 
-LZ Streamer combines hardware-accelerated encoding, IP video transport, live streaming, resilient delivery and remote management in a single application. Built with Rust and GStreamer, it runs on macOS, Windows and Linux and is operated through an integrated web interface.
+**LZ Streamer** is desktop software for macOS, Windows and Linux by [Lars Zumpe Medienproduktion](https://zumpelars.de/). Take a program feed from a camera, switcher or IP source, check it in your browser and send it to YouTube Live or a remote production site. The encoder runs on your computer.
 
-[Download latest release](https://github.com/larszu/lz-streamer/releases/latest) · [Documentation](docs/) · [Release notes](packaging/RELEASE.md) · [Report an issue](https://github.com/larszu/lz-streamer/issues)
+- **Live events** · Send a 16:9 program and a separate 9:16 crop to YouTube. Set the crop yourself or let it follow motion.
+- **Remote production** · Send a low-latency SRT feed to a second computer running LZ Streamer as a decoder. Monitor packet loss and retransmissions.
+- **Churches and multi-site events** · Buffer the program for delayed playback, mark cues and share live captions with the audience by QR code.
+
+[Ask about licensing or a demo](mailto:info@zumpelars.de?subject=LZ%20Streamer%20-%20licensing%20and%20demo) · [Technical documentation](#documentation) · [Known limitations](docs/issues-0.7.md)
+
+## Installation
+
+**Version 0.7.0 · 14 December 2026** · [All packages and release notes](https://github.com/larszu/lz-streamer/releases/tag/v0.7.0) · [SHA-256 checksums](https://github.com/larszu/lz-streamer/releases/download/v0.7.0/SHA256SUMS)
+
+Upgrading from 0.6.1 or earlier? Stop streams and recordings and [back up your settings](#security-and-operational-notes) first. Opening a legacy configuration migrates it to an encrypted format that older versions cannot read.
+
+| Operating system | Package | Requirements |
+| --- | --- | --- |
+| macOS (Apple Silicon) | [Download PKG](https://github.com/larszu/lz-streamer/releases/download/v0.7.0/lz-streamer-0.7.0-macos-arm64.pkg) | Homebrew GStreamer: `brew install gstreamer`. App and installer are not notarized yet. |
+| Windows (x64) | [Download setup EXE](https://github.com/larszu/lz-streamer/releases/download/v0.7.0/lz-streamer-0.7.0-windows-x64-setup.exe) | [GStreamer MSVC 64-bit](https://gstreamer.freedesktop.org/download/) with complete plugins and its bin directory on PATH |
+| Ubuntu 24.04 (amd64) | [Download DEB](https://github.com/larszu/lz-streamer/releases/download/v0.7.0/lz-streamer-0.7.0-linux-amd64.deb) | Install with apt to resolve the GStreamer dependencies |
+
+For Ubuntu, use the actual filename of the downloaded package:
+
+```bash
+sudo apt install ./lz-streamer-0.7.0-linux-amd64.deb
+```
+
+The interface opens in the default browser. Streaming continues after you close the browser. The macOS menu bar or terminal Ctrl+C can stop the service.
+
+### Quick start
+
+1. Launch LZ Streamer and open [http://127.0.0.1:4200](http://127.0.0.1:4200) if the browser does not open automatically.
+2. Select your source and check the input preview before starting the stream. Automatic source selection prefers detected DeckLink hardware, otherwise a test signal.
+3. Choose the local test preset to validate capture, encoder, preview and frame rate without uploading video.
+4. Choose a destination and quality. For YouTube, keep the preset server URL ending in `/live2` and paste the key in the separate field. Three dots in the key field indicate a saved key. For SRT, additional outputs, audio routing or broadcast settings, use the advanced controls.
+5. Start the stream and confirm reception on the destination. Going live may require an additional action in the platform's studio.
+6. Add additional channels from the channel controls if needed.
+
+For a new DeckLink device, refresh the device list or restart the service. An UltraStudio Recorder 3G is not a 12G/UHD capture device; use suitable hardware for UHD.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/betrieb-dark.png">
   <img src="docs/screenshots/betrieb.png" alt="LZ Streamer web interface with live preview, encoder status and SRT channel" width="100%">
 </picture>
 
-> **Development status:** The release configuration is currently v0.7.0. Features described here reflect the documented implementation on the main branch; hardware support and real-world interoperability vary by platform, installed plugins and destination. LZ Streamer is not yet a YouTube Live Verified encoder or Preferred Partner.
+## What can I stream?
+
+| Production question | Answer for LZ Streamer 0.7.0 |
+| --- | --- |
+| Can I use a 1080p camera for a 4K stream? | Yes. Select 2160p to upscale with Lanczos. Test sustained frame rate and upload capacity first. Upscaling preserves the detail available in the source. |
+| Can I go live without connecting a Google account to the app? | Yes. Choose the YouTube preset and enter the stream key. Account-based event management requires a separate OAuth setup. |
+| Can I stream landscape and portrait at once? | Yes, with two eligible YouTube stream keys. [Check both previews](#simultaneous-horizontal-and-vertical-streaming) before going live. |
+| Can I try the encoder without broadcasting? | Yes. Choose a test pattern or camera and select **Local test**. The local preset sends no video to a streaming platform. |
+| Can I send SRT directly to YouTube? | Use SRT between production sites. For YouTube, use RTMPS or the dedicated HLS upload path. |
+| Can I use AV2 live? | AV2 is a short offline export for codec evaluation. For a first live test use H.264 and AAC. |
+
+## What's new in 0.7.0
+
+- Choose a latency profile and watch queue time, dropped frames and reconnects for each sender.
+- Configure a second YouTube ingest connection, or connect a Google account for scheduled events, stream health, read-only chat and session statistics.
+- Monitor individual audio channels in a browser and open a two-language caption view on a second device.
+- Switch the quick-start interface between German and English. Some advanced controls and messages remain in German.
+
+**Deployment status** · The [desktop builds and selected tests](https://github.com/larszu/lz-streamer/actions/runs/49279583144) passed on GitHub Actions. Test your capture device, codecs and destination before production. YouTube account and ingest validation, physical SDI tests and the 72-hour endurance run remain open. LZ Streamer has no YouTube Live Verified or Preferred Partner designation.
 
 ## Overview
 
@@ -28,14 +81,6 @@ LZ Streamer combines hardware-accelerated encoding, IP video transport, live str
 | Captions and graphics | Live transcription, translation, closed captions and OGraf graphics integration |
 | Recording | Segmented TS or fragmented MP4; automated uploads |
 | Management | Web UI, REST API, OSC, monitoring, alarms, profiles and scheduling |
-
-## Use cases
-
-- **Live events and production:** Send a program feed from a vision mixer to streaming platforms while recording and distributing it to remote locations.
-- **Broadcast contribution:** Transport low-latency video over SRT or RIST and receive it at a remote production facility.
-- **Churches and multi-site events:** Deliver buffered video to multiple locations, with local playback and configurable delay.
-- **IP video infrastructure:** Transcode or forward incoming network streams to additional transport destinations, including multicast.
-- **Streaming and accessibility:** Deliver horizontal and vertical streams, live captions, translated subtitles and alternative audio mixes.
 
 ## Architecture and workflows
 
@@ -117,7 +162,7 @@ Each channel is supervised independently. A missing input can trigger a standby 
 
 The optional buffered contribution workflow sends checksummed segments to a receiver, retains them until acknowledged, and plays them out after a configurable delay (default: 90 seconds). It can bridge network interruptions within the available buffer and recovery capacity; it is not a guarantee against every outage.
 
-The receiver can distribute to streaming platforms, SRT, UDP and an integrated web player at `/player`, including a media library, chapters and viewer counts. Remote site decoders can use a common playback delay.
+The receiver can distribute to streaming platforms, SRT, UDP and an integrated web player at `/player`, including a media library, chapters and viewer counts. Remote site decoders can use a common playback delay. Operators can exchange site messages, mark cues and seek within the receiver buffer.
 
 See [resilient delivery documentation](docs/gesicherte-uebertragung.md).
 
@@ -129,7 +174,7 @@ Under **Verwaltung → Aufnahmen**, an administrator can export the first second
 
 ## Live streaming
 
-The quick-start interface provides presets for YouTube, Twitch, Facebook, Vimeo and custom RTMP(S) destinations, plus a local test mode. YouTube presets offer 2160p25/30/50/60, with recommended bitrate settings and a default two-second keyframe interval.
+The quick-start interface provides presets for YouTube, Twitch, Facebook, Vimeo and custom RTMP(S) destinations, plus a local test mode. YouTube presets offer 2160p25/30/50/59.94/60, with recommended bitrate settings and a default two-second keyframe interval.
 
 Upload bandwidth can be entered manually or estimated using a browser-based test (12 MB of synthetic data sent to Cloudflare). The estimate reserves 25% bandwidth and accounts for audio and a second stream. When using remote management, measure or enter the bandwidth of the actual encoder host. Bitrate is currently not adapted automatically during a broadcast.
 
@@ -151,17 +196,28 @@ The second stream has an independent bitrate limit and reconnect path. Crop posi
 3. Set framing and quality; verify sufficient encoder capacity and upload bandwidth.
 4. Check both previews in YouTube Studio before going live.
 
-This feature applies to the direct encoder, not TS passthrough or buffered receiver output. Changing encoder settings currently restarts the running channel; avoid such changes during a live program.
+This feature applies to the direct encoder, not TS passthrough or buffered receiver output. Critical settings are locked during a YouTube broadcast. On other outputs a configuration change can restart the channel.
 
 ### Latency and YouTube setup
 
-Use balanced mode first. Realtime prioritizes short queues. Broadcast tolerates longer network stalls. Queue limits adapt to pressure within 100–300, 300–900 or 800–2400 ms respectively. The internal delay reads the timestamp age at the encoder tap. Check the platform preview separately for end-to-end delay. Audio lead is a packet timing indicator. Measure lip sync with a flash and click.
+| RTMP sender profile | Typical use | Adaptive queue limit |
+| --- | --- | ---: |
+| Realtime | Interviews and talkback-sensitive productions | 100–300 ms |
+| Balanced | First setup and general event streaming | 300–900 ms |
+| Broadcast | Extra headroom for short upload stalls | 800–2400 ms |
+
+These limits describe local buffering capacity. The internal delay reads the timestamp age at the encoder tap. Check the platform preview separately for end-to-end delay. Audio lead is a packet timing indicator. Measure lip sync with a flash and click.
 
 For manual setup choose YouTube, enter the server and key separately, then check the preview in Studio. Use normal platform latency for UHD. Backup adds a parallel sender to the secondary YouTube server and needs extra upload capacity. For optional account control enable YouTube Data API v3, provision a Desktop OAuth client and set LZS_YOUTUBE_CLIENT to its JSON path in the server environment before launch. Open the local interface as administrator. Connect in the system browser, check the selected channel, choose an event and bind its stream. Keep test events private. Account controls, health, chat and statistics need live account validation.
+
+For HLS ingest, select a single MPEG-TS rendition with AAC and disable the adaptive ladder. Use two-second segments and a matching GOP. Treat the full Studio upload URL as a secret. The RTMPS backup sender shares the same computer and network connection as the primary sender.
 
 See [setup and acceptance matrix](docs/youtube-live-verified.md) and [issue status](docs/issues-0.7.md) for limitations. No official endorsement is claimed.
 
 ## Audio, accessibility and graphics
+
+- Enable browser monitoring to solo up to 16 inputs. Use headphones to prevent feedback. The monitor feed is downsampled for listening.
+- Share the QR code for `/captions` on a trusted network. Phones need access to the server and, when enabled, a login. A loopback URL only works on the host.
 
 - Route 2/8/16 embedded SDI channels to up to eight output audio tracks, with mono/stereo/downmix, gain, mute, metering and ISO 639 language labels in TS.
 - Apply loudness management and true-peak limiting. Optional DeepFilterNet3 speech enhancement creates an additional track, with configurable attenuation of background music/noise and documented 30 ms processing delay; the main track remains unchanged.
@@ -184,35 +240,6 @@ Endpoints: `/hls/index.m3u8` (HLS) and `/hls/index.mpd` (DASH with CMAF).
 
 See [ABR ladder and performance](docs/abr-leiter.md).
 
-## Installation
-
-Download the appropriate package from [GitHub Releases](https://github.com/larszu/lz-streamer/releases/latest).
-
-| Operating system | Package | Requirements |
-| --- | --- | --- |
-| macOS (Apple Silicon) | PKG / application ZIP | Homebrew GStreamer: `brew install gstreamer`. App and installer are not notarized yet. |
-| Windows (x64) | Setup EXE / ZIP | [GStreamer MSVC 64-bit](https://gstreamer.freedesktop.org/download/) with complete plugins and its bin directory on PATH |
-| Ubuntu 24.04 (amd64) | DEB / TAR.GZ | DEB installs the declared system dependencies; archive requires GStreamer and browser-launch support as needed |
-
-For Ubuntu, use the actual filename of the downloaded package:
-
-```bash
-sudo apt install ./lz-streamer-0.7.0-linux-amd64.deb
-```
-
-The embedded interface opens in the default browser. Closing the browser does not stop streaming. Stop active streams and recordings before upgrading. The macOS menu bar or terminal Ctrl+C can stop the service.
-
-### Quick start
-
-1. Launch LZ Streamer and open [http://127.0.0.1:4200](http://127.0.0.1:4200) if the browser does not open automatically.
-2. Select your source. Automatic source selection prefers detected DeckLink hardware, otherwise a test signal.
-3. Choose the local test preset to validate capture, encoder, preview and frame rate without uploading video.
-4. Select a streaming destination, enter its stream URL/key and choose quality. For SRT, additional outputs, audio routing or broadcast settings, use the advanced controls.
-5. Start the stream and confirm reception on the destination. Going live may require an additional action in the platform's studio.
-6. Add additional channels from the channel controls if needed.
-
-For a new DeckLink device, refresh the device list or restart the service. An UltraStudio Recorder 3G is not a 12G/UHD capture device; use suitable hardware for UHD.
-
 ## Monitoring and remote control
 
 The integrated web UI provides live previews, source status, encoder backend, frame rate, bitrate, SRT RTT/loss/retransmission, process uptime, restart counters, audio metrics, resource usage and event history.
@@ -226,7 +253,7 @@ Management includes saved profiles, one-time and weekly scheduling, email alarms
 
 ### REST API
 
-The following is a reference to the documented endpoints, not a versioned external API contract.
+These endpoints describe version 0.7.0 and may change in future releases.
 
 | Endpoint | Purpose |
 | --- | --- |
@@ -236,7 +263,11 @@ The following is a reference to the documented endpoints, not a versioned extern
 | `GET /api/channels` | List additional channels |
 | `POST /api/channels/<n>/start`, `/stop` | Start/stop individual channel |
 | `GET /api/channels/<n>/preview.jpg` | Channel preview, zero-based index |
-| `GET /api/preview.jpg` | Main preview |
+| `GET /api/input.jpg`, `GET /api/preview.jpg` | Input before transmission and main channel preview |
+| `POST /api/youtube` | Local browser account and event management |
+| `GET /api/captions/live` | Live caption text |
+| `/api/listen` | WebSocket audio monitor when enabled |
+| `POST /api/rsp/seek`, `POST /api/rsp/chat` | Buffered playback control and site chat |
 | `POST /api/signal`, `/api/keyframe` | Simulate signal loss / request keyframe |
 | `POST /api/devices/refresh` | Refresh capture devices |
 | `GET/POST /api/presets` | Profiles; load/delete by name |
@@ -270,6 +301,19 @@ OGraf OSC commands: `/lzs/gfx/show`, `/next`, `/prev`, `/update`, `/stop`, `/cle
 - Keep production endpoints on trusted networks; do not expose unauthenticated services to the public internet.
 
 ## Performance and validation
+
+### Local encoding delay
+
+Short synthetic H.264 runs in Balanced mode measured the age of video timestamps at the encoder tap after warm-up. These results exclude the network, platform processing and viewer playback.
+
+| Test and raw data | Mean frame rate | Median internal delay |
+| --- | ---: | ---: |
+| [1080p50](docs/measurements/1080p50.csv) | 50.04 fps | 8 ms |
+| [2160p25](docs/measurements/2160p25.csv) | 24.94 fps | 24 ms |
+
+Reproduce with `python3 scripts/soak.py --profile 1080p50 --hours 0.005 --out hd.csv` after building the release binary. Choose a fresh output filename for each run.
+
+### SRT loopback latency
 
 Documented loopback measurements on a MacBook Pro M1 Pro (November 2026):
 
@@ -361,10 +405,8 @@ Most detailed technical documentation is currently in German. LZ Streamer was in
 
 ## Project and support
 
-Developed by **Lars Zumpe Medienproduktion**.
+For pricing, licensing, a demo or an installation discussion, [contact Lars Zumpe Medienproduktion](mailto:info@zumpelars.de?subject=LZ%20Streamer%20-%20commercial%20enquiry). Include your operating system, camera or switcher, number of channels, target formats and planned event date. No public price list has been published for this release. This repository does not include a project-wide license grant.
 
-[Website](https://zumpelars.de/) · [GitHub Issues](https://github.com/larszu/lz-streamer/issues) · [Releases](https://github.com/larszu/lz-streamer/releases)
+[Company website](https://zumpelars.de/) · [AV Suite](https://zumpelars.de/av-suite/) · [Report a bug](https://github.com/larszu/lz-streamer/issues) · [Releases](https://github.com/larszu/lz-streamer/releases)
 
-When reporting a problem, include the LZ Streamer version, operating system, GStreamer version, input/output format, selected encoder and a redacted diagnostic report. Do not include stream keys or credentials.
-
-The repository is publicly visible. Consult its applicable license terms before redistribution or commercial use; public source availability alone does not grant an open-source license.
+For a bug report, include the app and GStreamer versions, operating system, source, output format, selected encoder and a redacted diagnostic report. Keep stream keys, upload URLs and account credentials private.
