@@ -69,6 +69,10 @@ pub enum SegmentFormat {
     Cmaf,
 }
 
+impl HlsConfig {
+    pub fn youtube(&self)->bool { self.enabled && crate::hlsupload::youtube_template(&self.upload_url) }
+}
+
 impl Default for HlsConfig {
     fn default() -> Self {
         Self {
@@ -284,6 +288,7 @@ pub fn master_playlist(cfg: &EncoderConfig) -> String {
 /// Basisnamen aller Renditionen: `v`, `v1` …, `a0` …, Untertitel `s0` …
 pub fn rendition_names(cfg: &EncoderConfig) -> Vec<String> {
     let mut n = vec!["v".to_string()];
+    if cfg.hls.youtube(){return n;}
     n.extend(rungs(cfg).iter().map(|r| format!("v{}", r.index)));
     if cfg.audio.enabled {
         n.extend((0..crate::audio::effective_tracks(&cfg.audio.tracks).len()).map(|i| format!("a{i}")));
@@ -323,7 +328,8 @@ pub fn prepare_dir(cfg: &EncoderConfig) -> std::io::Result<bool> {
             let _ = std::fs::remove_file(p);
         }
     }
-    std::fs::write(dir.join("index.m3u8"), master_playlist(cfg))?;
+    let master=if cfg.hls.youtube() { "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=60000000\nv.m3u8\n".to_string() } else {master_playlist(cfg)};
+    std::fs::write(dir.join("index.m3u8"),master)?;
     Ok(resume)
 }
 
@@ -376,6 +382,10 @@ const QUEUE: &str = "queue max-size-buffers=0 max-size-bytes=0 max-size-time=300
 pub fn branches(cfg: &EncoderConfig) -> Vec<String> {
     if !active(cfg) {
         return vec![];
+    }
+    if cfg.hls.youtube() {
+        return vec![format!("{}  ve. ! {QUEUE} ! {} ! hlsv.video",sink(cfg,"hlsv","v"),video_caps(cfg)),
+                    format!("ae0. ! {QUEUE} ! aacparse ! hlsv.audio")];
     }
     let mut out = vec![format!("ve. ! {QUEUE} ! {} ! {}", video_caps(cfg), sink(cfg, "hlsv", "v"))];
     if cfg.audio.enabled {

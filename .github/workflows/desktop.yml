@@ -81,14 +81,25 @@ jobs:
       - run: |
           gst-inspect-1.0 fallbackswitch >/dev/null
           gst-inspect-1.0 ebur128level >/dev/null
-          cargo test --release --locked --lib portrait
+          cargo test --release --locked --lib -- portrait youtube_ hlsupload:: live:: vault:: youtube:: live_caption_wraps
+          cargo test --release --locked --test api -- diagnose_and_export upload_secrets_never_returned renderer_websocket_protocol graphics_layer2_commands_and_restore
           cargo test --release --locked --test quick_start
       - if: runner.os == 'macOS'
         run: |
           cargo test --release --locked --test roundtrip portrait_and_landscape
           cargo test --release --locked --lib -- enhanced_rtmp_local_output av1flv av2::
           cargo test --release --locked --test roundtrip enhanced_rtmp_roundtrip
-          packaging/macos.sh
+      - name: Package macOS
+        if: runner.os == 'macOS'
+        env:
+          MAC_CERTIFICATES_P12: ${{ secrets.MAC_CERTIFICATES_P12 }}
+          MAC_P12_PASSWORD: ${{ secrets.MAC_P12_PASSWORD }}
+          MAC_APP_IDENTITY: ${{ secrets.MAC_APP_IDENTITY }}
+          MAC_INSTALLER_IDENTITY: ${{ secrets.MAC_INSTALLER_IDENTITY }}
+          APPLE_API_P8: ${{ secrets.APPLE_API_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: packaging/macos.sh
       - if: runner.os == 'Linux'
         run: |
           packaging/linux.sh

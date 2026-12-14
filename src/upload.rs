@@ -225,7 +225,7 @@ pub struct Uploader {
 
 impl Uploader {
     pub fn new(dir: PathBuf) -> Arc<Self> {
-        let settings: UploadSettings = crate::admin::load_json(&dir.join("upload.json"));
+        let settings: UploadSettings = crate::vault::load(&dir.join("upload.json")).unwrap_or_else(|_| {tracing::error!("Upload-Zugangsdaten nicht lesbar"); Default::default()});
         let queue: Vec<Job> = crate::admin::load_json(&dir.join("upload-warteschlange.json"));
         Arc::new(Self {
             limit: Arc::new(AtomicU32::new(settings.limit_kbps)),
@@ -249,8 +249,7 @@ impl Uploader {
     }
 
     pub async fn save_settings(&self, s: UploadSettings) -> Result<()> {
-        let bytes = serde_json::to_vec_pretty(&s)?;
-        crate::tls::write_private(&self.dir.join("upload.json"), &bytes)?;
+        crate::vault::save(&self.dir.join("upload.json"), &s)?;
         self.limit.store(s.limit_kbps, Ordering::Relaxed);
         *self.settings.lock().await = s;
         self.wake.notify_one();

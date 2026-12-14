@@ -458,3 +458,14 @@ summary{display:flex;align-items:center;gap:var(--space-2)}
 #yt-form{scroll-padding-bottom:6rem}
 #yt-fields :is(input,select,button){scroll-margin-block-end:6rem}
 @media(max-height:520px){.action-dock{position:static}}
+.live-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(128px,100%),1fr));gap:.6rem;margin:.5rem 0 1rem}
+.live-grid div {border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 18%,transparent);border-radius:10px;padding:.6rem}
+.live-grid dt {font-size:.8rem;opacity:.82}
+.live-grid dd {margin:.25rem 0 0;font-weight:650;font-variant-numeric:tabular-nums}
+#live-metrics summary {cursor:pointer;padding:.6rem 0}
+#enc-form [inert] {opacity:.6}
+#language{font:inherit;font-size:.85rem;color:inherit;background:var(--surface);padding:.5rem;border:1px solid var(--line);border-radius:8px}
+#listen-meters label {display:grid;min-width:0;overflow-wrap:anywhere}
+#listen-meters meter {width:100%}
+#yt-account summary {padding:.6rem 0;cursor:pointer}
+#yt-messages {max-height:14rem;overflow:auto;overflow-wrap:anywhere}

@@ -816,6 +816,10 @@ impl SegmentSource for DirSource {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct FeedStatus {
+    #[serde(default)]
+    pub cues:Vec<serde_json::Value>,
+    #[serde(default)]
+    pub wall_ms:u64,
     pub session: Option<String>,
     pub segment: Option<String>,
     /// Soll-Verzögerung
@@ -833,6 +837,7 @@ pub struct FeedStatus {
 /// Steuerung von außen
 #[derive(Default)]
 pub struct FeedControl {
+    pub seek: AtomicU64,
     pub stop: AtomicBool,
     /// auf die Soll-Verzögerung zurückspringen
     pub catch_up: AtomicBool,
@@ -864,12 +869,14 @@ pub fn spawn_feeder(mut src: impl SegmentSource, delay_ms: u64, ctl: Arc<FeedCon
                     continue;
                 };
                 let now = now_ms();
-                if session.as_deref() != Some(&sid) || ctl.catch_up.swap(false, Ordering::Relaxed) {
+                let seek=ctl.seek.swap(0,Ordering::Relaxed);
+                let jump=seek>0 && segs.first().is_some_and(|s|s.wall_ms<=seek) && segs.last().is_some_and(|s|seek<=s.wall_ms+s.dur_ms);
+                if session.as_deref() != Some(&sid) || ctl.catch_up.swap(false, Ordering::Relaxed) || jump {
                     // Einstieg: das Segment, das jetzt (Aufnahmezeit + Verzögerung) dran wäre
-                    let target = now.saturating_sub(delay_ms);
+                    let target = if jump {seek} else {now.saturating_sub(delay_ms)};
                     let pick = segs.iter().rev().find(|s| s.wall_ms <= target).or(segs.first());
                     next = pick.map(|s| s.name.clone());
-                    offset = delay_ms;
+                    offset = if jump {now.saturating_sub(target)} else {delay_ms};
                     anchor = None;
                     if session.as_deref() != Some(&sid) {
                         prev_run = None;
@@ -916,6 +923,7 @@ pub fn spawn_feeder(mut src: impl SegmentSource, delay_ms: u64, ctl: Arc<FeedCon
                     let mut s = status.lock().unwrap();
                     s.session = Some(sid.clone());
                     s.segment = Some(seg.name.clone());
+                    s.wall_ms=seg.wall_ms;
                     s.stalled = false;
                     s.current_delay_s = offset as f64 / 1000.0;
                     s.buffered_s = segs[pos + 1..].iter().map(|x| x.dur_ms).sum::<u64>() as f64 / 1000.0;
@@ -1010,6 +1018,8 @@ pub struct Fetcher {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct FetchStatus {
+    #[serde(default)]
+    pub cues:Vec<serde_json::Value>,
     pub connected: bool,
     pub session: Option<String>,
     pub fetched: u64,
@@ -1046,6 +1056,7 @@ impl Fetcher {
                         let safe = safe_id(&sid).ok_or_else(|| anyhow!("ungültige Sendung"))?;
                         let segs: Vec<SegMeta> = serde_json::from_value(v["segments"].clone())?;
                         st.lock().unwrap().session = Some(sid.clone());
+                        st.lock().unwrap().cues=v["cues"].as_array().into_iter().flatten().take(250).cloned().collect();
                         let dir = root.join(&safe);
                         let have: std::collections::HashSet<String> = read_index(&dir).into_iter().map(|s| s.name).collect();
                         // nur, was in den nächsten Minuten gebraucht wird: ab „jetzt minus Verzögerung minus Reserve“

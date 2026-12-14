@@ -52,6 +52,7 @@ struct State {
 }
 
 pub struct Supervisor {
+    pub listen: tokio::sync::broadcast::Sender<axum::body::Bytes>,
     state: Mutex<State>,
     monitor: Mutex<Option<crate::monitor::Monitor>>,
     wake: Notify,
@@ -106,6 +107,7 @@ impl Supervisor {
             preview_path: run_dir.join("preview.jpg"),
             run_dir,
             record_dir,
+            listen:tokio::sync::broadcast::channel(5).0,
             captions: tokio::sync::broadcast::channel(32).0,
             session: std::sync::Mutex::new(new_session_id()),
         })
@@ -167,12 +169,16 @@ impl Supervisor {
 
     pub async fn set_config(&self, mut cfg: Config) -> anyhow::Result<()> {
         cfg.normalize();
-        let json = serde_json::to_vec_pretty(&cfg)?;
+        let mut st = self.state.lock().await;
+        if (st.desired || st.pid.is_some()) && st.config.role == Role::Encoder && (st.config.encoder.rtmp.youtube() || st.config.encoder.hls.youtube())
+            && (st.config.role != cfg.role || st.config.encoder != cfg.encoder) {
+            anyhow::bail!("YouTube läuft. Vor Änderungen am Encoder den Stream stoppen.");
+        }
+
         if let Some(dir) = self.config_path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        std::fs::write(&self.config_path, json)?;
-        let mut st = self.state.lock().await;
+        crate::vault::save(&self.config_path, &cfg)?;
         // weitere Kanäle laufen unter eigenen Aufpassern: ihre Änderung startet diesen Kanal nicht neu
         let strip = |c: &Config| Config { channels: Vec::new(), ..c.clone() };
         let changed = strip(&st.config) != strip(&cfg);
@@ -192,8 +198,13 @@ impl Supervisor {
     /// Konfiguration speichern, ohne den Kanal neu zu starten (Live-Umstellung).
     pub async fn set_config_live(&self, mut cfg: Config) -> anyhow::Result<()> {
         cfg.normalize();
-        std::fs::write(&self.config_path, serde_json::to_vec_pretty(&cfg)?)?;
-        self.state.lock().await.config = cfg;
+        let mut st = self.state.lock().await;
+        if (st.desired || st.pid.is_some()) && (st.config.encoder.rtmp.youtube() || st.config.encoder.hls.youtube()) &&
+           (st.config.encoder.video != cfg.encoder.video || st.config.encoder.rtmp != cfg.encoder.rtmp || st.config.role != cfg.role) {
+            anyhow::bail!("YouTube läuft. Vor Änderungen am Encoder den Stream stoppen.");
+        }
+        crate::vault::save(&self.config_path, &cfg)?;
+        st.config = cfg;
         Ok(())
     }
 
@@ -284,8 +295,8 @@ impl Supervisor {
         }
     }
 
-    fn spawn_child(&self, cfg: &Config) -> std::io::Result<Child> {
-        let cfg_file = self.run_dir.join("channel.json");
+    async fn spawn_child(&self, cfg: &Config) -> std::io::Result<Child> {
+
         let mut cfg = cfg.clone();
         if cfg.encoder.record.dir.trim().is_empty() {
             cfg.encoder.record.dir = self.record_dir.to_string_lossy().to_string();
@@ -298,19 +309,23 @@ impl Supervisor {
         if asr.model_path.trim().is_empty() {
             asr.model_path = self.models_dir().join(format!("ggml-{}.bin", asr.model)).to_string_lossy().to_string();
         }
-        std::fs::write(&cfg_file, serde_json::to_vec(&cfg).unwrap())?;
+
         let _ = std::fs::remove_file(&self.preview_path);
-        Command::new(&self.exe)
+        let mut child=Command::new(&self.exe)
             .arg("channel")
             .arg("--config")
-            .arg(&cfg_file)
+            .arg("-")
             .arg("--preview")
             .arg(&self.preview_path)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .kill_on_drop(true)
-            .spawn()
+            .spawn()?;
+        let mut data=serde_json::to_vec(&cfg)?;
+        data.push(b'\n');
+        child.stdin.as_mut().unwrap().write_all(&data).await?;
+        Ok(child)
     }
 
     /// Endlosschleife des Aufpassers. Einmal als Task starten.
@@ -330,7 +345,7 @@ impl Supervisor {
                 (st.config.clone(), st.generation)
             };
 
-            let mut child = match self.spawn_child(&cfg) {
+            let mut child = match self.spawn_child(&cfg).await {
                 Ok(c) => c,
                 Err(e) => {
                     let mut st = self.state.lock().await;
@@ -361,6 +376,15 @@ impl Supervisor {
                             let Ok(msg) = serde_json::from_str::<ChildMsg>(&l) else { continue };
                             let mut st = self.state.lock().await;
                             match msg {
+                                ChildMsg::Listen{audio,channels}=>{
+                                    use base64::Engine;
+                                    if self.listen.receiver_count()>0 && st.config.encoder.audio.listen {
+                                        let mut bytes=(channels as u16).to_le_bytes().to_vec();
+                                        if base64::engine::general_purpose::STANDARD.decode_vec(audio,&mut bytes).is_ok(){
+                                            let _=self.listen.send(bytes.into());
+                                        }
+                                    }
+                                }
                                 ChildMsg::Status(s) => {
                                     st.phase = "läuft".into();
                                     if s.bytes > last_bytes.0 { last_bytes = (s.bytes, Instant::now()); }
@@ -506,4 +530,22 @@ async fn idle_preview_releases_source_before_start() {
     assert!(sup.monitor.lock().await.is_none());
     assert!(sup.input_preview(&[]).await.is_none());
     sup.stop().await;
+}
+
+#[tokio::test]
+async fn youtube_live_lock_precedes_disk_write() {
+    let dir=std::env::temp_dir().join(format!("lz-lock-{}",std::process::id()));
+    let mut cfg=Config::default();
+    cfg.encoder.rtmp.enabled=true;
+    cfg.encoder.rtmp.url="rtmps://a.rtmps.youtube.com/live2/demo".into();
+    cfg.normalize();
+    let s=Supervisor::new(cfg.clone(),dir.join("config.json"),dir.clone(),dir.join("rec"));
+    s.start().await;
+    cfg.encoder.video.fps=25;
+    assert!(s.set_config(cfg.clone()).await.is_err());
+    assert!(s.set_config_live(cfg.clone()).await.is_err());
+    assert!(!dir.join("config.json").exists());
+    s.stop().await;
+    s.set_config(cfg).await.unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
 }

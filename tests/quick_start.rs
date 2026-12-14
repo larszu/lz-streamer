@@ -70,6 +70,7 @@ async fn start_rejects_missing_key_and_runs_local_encoder() {
     }
     cfg.encoder.rtmp.skip_srt = true;
     cfg.encoder.rtmp.local_test = true;
+    cfg.encoder.audio.listen=true;
     cfg.encoder.video.fps = 30;
     cfg.encoder.video.bitrate_kbps = 14000;
     cfg.encoder.video.gop_ms = 2000;
@@ -97,6 +98,13 @@ async fn start_rejects_missing_key_and_runs_local_encoder() {
         }
         tokio::time::sleep(Duration::from_millis(150)).await;
     }
+    let mut monitor=sup.listen.subscribe();
+    assert!(sup.command(&lz_streamer::channel::ChildCmd::Listen).await);
+    let pcm=tokio::time::timeout(Duration::from_secs(5),monitor.recv()).await.unwrap().unwrap();
+    let channels=u16::from_le_bytes([pcm[0],pcm[1]]) as usize;
+    assert_eq!(channels,cfg.encoder.audio.input_channels as usize);
+    assert_eq!(pcm.len(),2+channels*3200);
+    assert!(pcm[2..].iter().any(|b|*b!=0));
     let snapshot = sup.snapshot().await;
     eprintln!(
         "status {:?}, events {:?}",
@@ -119,5 +127,8 @@ async fn start_rejects_missing_key_and_runs_local_encoder() {
     let status = snapshot.status.expect("child did not start");
     assert_eq!(status.rtmp.as_deref(), Some("Test läuft"));
     assert!(status.frames >= 45 && status.bytes > 0 && !status.audio_tracks.is_empty());
+    let live=&status.live[0];
+    assert!(live.internal_ms.is_some() && live.encoder_ms.is_some(),"{live:?}");
+    assert!(live.kbps.is_none());
     assert_eq!(snapshot.restarts, 0);
 }

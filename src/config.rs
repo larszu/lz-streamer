@@ -146,8 +146,8 @@ impl NetInputConfig {
                 let u = self.url.trim();
                 // letzter Pfadteil ist meist der Stream-Key
                 match u.rsplit_once('/') {
-                    Some((base, _)) if base.matches('/').count() >= 3 => format!("{base}/…"),
-                    _ => u.to_string(),
+                    Some((base, _)) if base.matches('/').count() >= 3 && !base.contains(['@','?','#']) => format!("{base}/…"),
+                    _ => "RTMP".into(),
                 }
             }
             _ => String::new(),
@@ -155,7 +155,7 @@ impl NetInputConfig {
     }
 }
 
-fn url_escape(s: &str) -> String {
+pub(crate) fn url_escape(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
@@ -285,6 +285,7 @@ pub struct VideoConfig {
     pub width: u32,
     pub height: u32,
     pub fps: u32,
+    pub ntsc: bool,
     pub bitrate_kbps: u32,
     /// GOP-Länge in Millisekunden (kurz = schneller Einstieg, latenzarm).
     pub gop_ms: u32,
@@ -434,7 +435,7 @@ impl Default for VideoConfig {
             encoder: "auto".into(),
             width: 1920,
             height: 1080,
-            fps: 50,
+            fps: 50, ntsc: false,
             bitrate_kbps: 8000,
             gop_ms: 1000,
             scale_quality: ScaleQuality::High,
@@ -455,6 +456,10 @@ impl Default for VideoConfig {
 }
 
 impl VideoConfig {
+    pub fn rate(&self) -> String {
+        if self.ntsc && self.fps == 60 { "60000/1001".into() } else { format!("{}/1", self.fps) }
+    }
+
     pub fn gop_frames(&self) -> u32 {
         // Halbbilder: `fps` zählt Halbbilder (1080i50 = 25 Bilder/s)
         let rate = if self.interlaced { (self.fps / 2).max(1) } else { self.fps.max(1) };
@@ -465,6 +470,7 @@ impl VideoConfig {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct AudioConfig {
+    pub listen:bool,
     pub enabled: bool,
     /// Kanäle am Eingang: 2, 8 oder 16 (eingebettetes SDI-Audio)
     pub input_channels: u32,
@@ -474,7 +480,7 @@ pub struct AudioConfig {
 
 impl Default for AudioConfig {
     fn default() -> Self {
-        Self { enabled: true, input_channels: 16, tracks: vec![crate::audio::AudioTrack::default()] }
+        Self { listen:false,enabled: true, input_channels: 16, tracks: vec![crate::audio::AudioTrack::default()] }
     }
 }
 
@@ -521,6 +527,7 @@ pub struct ExtraOutput {
     pub host: String,
     pub port: u16,
     pub ttl: u32,
+    pub multicast_iface: String,
     /// RIST: weitere Wege `host:port, host:port`; dasselbe Paket geht über jeden Weg
     #[serde(default)]
     pub rist_paths: String,
@@ -566,6 +573,7 @@ impl Default for ExtraOutput {
             host: "239.0.0.1".into(),
             port: 5000,
             ttl: 16,
+            multicast_iface: String::new(),
             rist_paths: String::new(),
             rist_buffer_ms: default_rist_buffer(),
         }
@@ -758,6 +766,9 @@ pub fn parse_target(s: &str) -> Option<Target> {
 #[serde(default)]
 pub struct RtmpConfig {
     pub skip_srt: bool,
+    pub latency: LatencyMode,
+    pub backup: bool,
+    pub backup_address: String,
     pub local_test: bool,
     pub portrait: bool,
     pub portrait_url: String,
@@ -769,9 +780,44 @@ pub struct RtmpConfig {
     pub url: String,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum LatencyMode { Realtime, #[default] Balanced, Broadcast }
+
+impl LatencyMode {
+    pub fn limits_ms(self) -> (u64, u64, u64) {
+        match self {
+            Self::Realtime => (25, 100, 300),
+            Self::Balanced => (100, 300, 900),
+            Self::Broadcast => (200, 800, 2400),
+        }
+    }
+}
+
+impl RtmpConfig {
+    pub fn backup_target(&self)->Option<String>{
+        if !self.enabled || !self.backup || self.local_test {return None;}
+        let (base,key)=self.url.trim().rsplit_once('/')?;
+        if !matches!(base,"rtmps://a.rtmps.youtube.com/live2"|"rtmps://a.rtmps.youtube.com:443/live2") ||
+          key.is_empty() || !key.bytes().all(|c|c.is_ascii_alphanumeric()||b"_-".contains(&c)) {return None;}
+        let server=match self.backup_address.as_str() {
+            ""=>"rtmps://b.rtmps.youtube.com:443/live2?backup=1",
+            s @ ("rtmps://b.rtmps.youtube.com:443/live2?backup=1"|"rtmps://b.rtmps.youtube.com/live2?backup=1"|"rtmps://b.rtmps.youtube.com/live2"|"rtmps://b.rtmps.youtube.com:443/live2")=>s,
+            _=>return None,
+        };
+        Some(format!("{server}/{key}"))
+    }
+    pub fn youtube(&self) -> bool {
+        self.enabled && !self.local_test && std::iter::once(self.url.as_str())
+            .chain(self.portrait.then_some(self.portrait_url.as_str()))
+            .any(|url| url.trim().parse::<hyper::Uri>().ok().and_then(|u| u.host().map(str::to_ascii_lowercase))
+                .is_some_and(|h| h.ends_with(".youtube.com") || h=="youtube.com"))
+    }
+}
+
 impl Default for RtmpConfig {
     fn default() -> Self {
-        Self { enabled: false, url: String::new(), skip_srt: false, local_test: false, portrait: false, portrait_url: String::new(), follow_motion: false, center_pct: 50 }
+        Self { backup:false, backup_address:String::new(), latency: LatencyMode::default(), enabled: false, url: String::new(), skip_srt: false, local_test: false, portrait: false, portrait_url: String::new(), follow_motion: false, center_pct: 50 }
     }
 }
 

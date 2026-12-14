@@ -125,7 +125,7 @@ $('#hls-ladder').addEventListener('input', e => {
 });
 $('#format').addEventListener('change', e => {
   const [, w, h, f] = e.target.value.match(/(\d+)x(\d+)@(\d+)/);
-  Object.assign(cfg.encoder.video, { width: +w, height: +h, fps: +f });
+  Object.assign(cfg.encoder.video, { width: +w, height: +h, fps: +f, ntsc: false });
   if (+w > 1920 && cfg.encoder.video.bitrate_kbps < 15000) cfg.encoder.video.bitrate_kbps = cfg.encoder.video.codec === 'h265' ? 15000 : 25000;
   fillForm();
   changed('encoder.video.width', +w);
@@ -396,6 +396,8 @@ const outputFields = [
   { key: 'sport', label: 'Port', show: o => o.kind === 'srt', get: o => o.srt.port, set: (o, v) => { o.srt.port = parseInt(v, 10) || 0; } },
   { key: 'host', label: 'Ziel (auch Multicast)', show: o => o.kind !== 'srt' },
   { key: 'port', label: 'Port', num: true, show: o => o.kind !== 'srt' },
+  { key: 'multicast_iface', label: 'Netzwerkkarte (z. B. en0)', show: o => ['udp','rtp'].includes(o.kind) },
+  { key: 'ttl', label: 'Multicast TTL', num:true, show: o => ['udp','rtp'].includes(o.kind) },
   { key: 'sfec', label: 'SRT-FEC', show: o => o.kind === 'srt', get: o => o.srt.fec || '', set: (o, v) => { o.srt.fec = v; } },
   { key: 'rist_paths', label: 'Weitere Wege (Host:Port, …)', show: o => o.kind === 'rist' },
 ];
@@ -1012,12 +1014,24 @@ render = function (st) {
       : r.connected ? `Verbunden mit ${rc.url} · ${r.sent} Segmente quittiert · ${fmt.format(r.rate_kbps / 1000)} Mbit/s${r.pending > 1 ? ` · ${r.pending} im Puffer (${fmt.format(r.backlog_s)} s)` : ''}${r.dropped ? ` · ${r.dropped} verworfen` : ''}`
       : `Puffert: ${r.pending} Segmente (${fmt.format(r.backlog_s)} s)${r.last_error ? ' · ' + r.last_error : ''}`;
   }
+  $('#site-chat').hidden=!(role==='relay'||(role==='encoder' && rc.token)||(role==='decoder' && st.config.decoder.relay.token));
   // Decoder: Abruf
   const dr = st.config.decoder.relay;
   if ($('#dec-rsp-url') !== document.activeElement && !$('#dec-rsp-url').value) $('#dec-rsp-url').value = dr.url || '';
   const pf = s?.playout;
   if (role === 'decoder' && st.config.decoder.source === 'relay' && pf) {
     const d = pf.destinations[0];
+    const cues=$('#site-cues');
+    const data=JSON.stringify(pf.feed.cues);
+    if(cues.dataset.items!==data){
+      cues.dataset.items=data; cues.replaceChildren();
+      for(const cue of pf.feed.cues||[]){
+        const b=document.createElement('button');b.type='button';b.className='btn';b.dataset.wall=cue.wall_ms;
+        b.textContent=new Date(cue.wall_ms).toLocaleTimeString()+' · '+cue.label;b.onclick=()=>siteSeek(cue.wall_ms);cues.append(b);
+      }
+    }
+    for(const b of cues.children)b.title=Math.round((Number(b.dataset.wall)-pf.feed.wall_ms)/1000)+' s';
+    $('#seek-plus').disabled=pf.feed.buffered_s<5;
     $('#dec-rsp-status').textContent = `${d ? d.state : ''} · Verzögerung ${fmt.format(pf.feed.current_delay_s)} s · Puffer ${fmt.format(pf.feed.buffered_s)} s${pf.feed.stalls ? ` · ${pf.feed.stalls}× gewartet` : ''}`;
   }
   if (role !== 'relay') return;
@@ -1215,14 +1229,15 @@ function keyControl(host) {
 }
 const [primaryKey, secondKey] = $$('[data-key-field]').map(keyControl);
 for (const [quality, [,height]] of Object.entries(streaming.profiles)) {
-  $('#yt-quality').add(new Option((height === 2160 ? '4K · ' : height === 1080 ? 'Full HD · ' : 'HD · ') + quality, quality));
+  $('#yt-quality').add(new Option((height === 2160 ? '4K · ' : height === 1440 ? 'QHD · ' : height === 1080 ? 'Full HD · ' : 'HD · ') + quality, quality));
 }
 function loadPreset() {
   const { rtmp, video } = cfg.encoder;
   const platform = rtmp.local_test || !rtmp.url ? 'local' : streaming.detect(rtmp.url);
   $('#destination').value = platform;
   selectDestination();
-  const current = video.height + 'p' + video.fps;
+  $('#live-mode').value=rtmp.latency || 'balanced';
+  const current = video.height + 'p' + (video.ntsc && video.fps===60 ? '59.94' : video.fps);
   $('#yt-quality').value = rtmp.skip_srt && streaming.profiles[current] ? current : '1080p30';
   $('#yt-codec').value = video.codec || 'h264';
   updatePreset();
@@ -1235,6 +1250,7 @@ function selectDestination() {
   primaryKey.load(known ? key : '');
   const [portraitBase, key2] = streaming.split(r.portrait_url);
   secondKey.load(known && portraitBase === base ? key2 : '');
+  $('#yt-backup').checked=id==='youtube' && !!r.backup;
   $('#yt-dual').checked = id === 'youtube' && r.portrait;
   $('#yt-follow').checked = !r.portrait || r.follow_motion;
   $('#yt-quality').value = '1080p30';
@@ -1323,7 +1339,7 @@ function updatePreset() {
   $('#yt-key2').disabled = !dual;
   $('#bandwidth').hidden = local;
   $('#upload-rate').disabled = local || measuring;
-  const plan = streaming.settings(quality.value, id, codec, dual, uploadRate());
+  const plan = streaming.settings(quality.value, id, codec, dual, uploadRate(), yt && $('#yt-backup').checked);
   const first = encoderChoices(caps, codec)[0];
   const notes = [first ? 'Automatisch · ' + first.label : 'Kein Encoder verfügbar'];
   if (plan.height === 2160) notes.push(yt ? 'HD wird hochskaliert. YouTube nutzt normale Latenz.' : 'HD wird hochskaliert.');
@@ -1332,6 +1348,7 @@ function updatePreset() {
   if (yt && codec !== 'h264') notes.push('Empfang in Studio vorab prüfen. Bei Problemen H.264 wählen.');
   if (codec !== 'h264' && !first?.hardware) notes.push('Software-Encoding vorab lokal auf volle Bildrate testen.');
   if (!caps.enhanced_rtmp && (yt || local)) notes.push('HEVC benötigt GStreamer mit eflvmux.');
+  $('#latency-help').textContent=({realtime:'Kurzer Puffer. Bei schwankendem Upload können Bilder ausfallen.', balanced:'Passt die Puffergrenze an die Auslastung an.',broadcast:'Mehr Reserve für kurze Engpässe. Benötigt bei Stau mehr Zeit.'})[$('#live-mode').value] + (yt && plan.height===2160 ? ' YouTube verwendet bei 4K normale Latenz.' : '');
   $('#codec-note').textContent = notes.join(' · ');
   $('#yt-summary').textContent = '16:9 · ' + fmt.format(plan.bitrate_kbps/1000) + ' Mbit/s' +
     (dual ? ' + 9:16 · ' + (plan.height === 2160 ? '1080 × 1920' : '720 × 1280') + ' · ' + fmt.format(plan.vertical/1000) + ' Mbit/s' : '') + ' · AAC';
@@ -1366,8 +1383,8 @@ $('#yt-form').onsubmit = async event => {
       const next = streaming.configure(cfg, {
         platform: $('#destination').value,
         base: $('#yt-url').value, key: primaryKey.value(), key2: secondKey.value(),
-        codec: $('#yt-codec').value, upload: uploadRate(),
-        dual: $('#yt-dual').checked, follow: $('#yt-follow').checked, quality: $('#yt-quality').value,
+        latency: $('#live-mode').value, codec: $('#yt-codec').value, upload: uploadRate(),
+        backup: $('#yt-backup').checked, dual: $('#yt-dual').checked, follow: $('#yt-follow').checked, quality: $('#yt-quality').value,
       });
       clearTimeout(saveTimer);
       if (!await save(next)) throw new Error('Einstellungen konnten nicht gespeichert werden. Der Stream wurde nicht gestartet.');
@@ -1383,12 +1400,44 @@ $('#yt-form').onsubmit = async event => {
   }
 };
 
+function renderLive(status,running) {
+  const values=status?.live || [];
+  $('#live-metrics').hidden=!running || !values.length;
+  const warnings=[];
+  if (running && status?.signal==='lost') warnings.push('Eingangssignal fehlt. Quelle prüfen.');
+  $('#live-values').innerHTML=values.map(v=>{
+    const pressure=v.queue_ms>=v.limit_ms*0.75;
+    if (/Fehler|stockt/.test(v.state)) warnings.push(v.target+' · '+v.state);
+    if (pressure) warnings.push(v.target+' · Sendepuffer fast voll. Upload und Bitrate prüfen.');
+    if (v.dropped) warnings.push(v.target+' · '+v.dropped+' Videobilder seit Start am Sender verworfen.');
+    const metric=(name,value,unit='ms')=>value==null?'':'<div><dt>'+name+'</dt><dd>'+fmt.format(value)+' '+unit+'</dd></div>';
+    return '<strong>'+esc(v.target)+' · '+esc(v.state)+'</strong><dl class="live-grid">'+
+      metric('Eingangsalter',v.input_ms)+metric('Verarbeitung',v.processing_ms)+metric('Encoderpfad',v.encoder_ms)+
+      metric('Intern gesamt',v.internal_ms)+metric('Sendepuffer',v.queue_ms)+metric('Puffergrenze',v.limit_ms)+
+      metric('Tonabstand',v.audio_lead_ms)+metric('Bildtakt-Jitter',v.cadence_jitter_ms)+metric('Upload',v.kbps,'kbit/s')+
+      metric('Neuverbindungen',v.retries,'')+'</dl>';
+  }).join('');
+  $('#live-health').hidden=!running || !warnings.length;
+  $('#live-health').textContent=warnings.join(' ');
+}
+
 function renderSetup(st) {
   const { running, status, last_error } = st.runtime;
   document.body.classList.toggle('on-air', running);
   $('#mode-quick').disabled = busy || (running && !st.config.encoder.rtmp.enabled);
   $('#source-settings').disabled = busy || (quick && running);
   if (st.config.role !== 'encoder') return;
+  const locked = running && st.config.encoder.rtmp.enabled && !st.config.encoder.rtmp.local_test &&
+    [st.config.encoder.rtmp.url,st.config.encoder.rtmp.portrait && st.config.encoder.rtmp.portrait_url].some(url=>url && streaming.detect(url)==='youtube');
+  $('#live-lock').hidden=!locked;
+  $('#enc-form .form').inert=locked;
+  $('#source-settings').disabled=busy || (quick && running) || locked;
+  $('#role-seg').inert=locked;
+  renderLive(status,running);
+  $('#listen-panel').hidden=!running || !st.config.encoder.audio.listen;
+  const ts=status?.tr101290;
+  $('#ts-check').hidden=!running || !ts;
+  if(ts) $('#ts-check').textContent='TR 101 290 · Stichprobe '+ts.packets+' Pakete · Sync '+ts.sync_errors+' · CC '+ts.cc_errors+' · PAT '+ts.pat_errors+' · PMT '+ts.pmt_errors+' · CRC '+ts.crc_errors+' · PCR-Lücke max. '+fmt.format(ts.max_pcr_gap_ms)+' ms · PIDs '+ts.es_pids.join(', ');
   if (!quick) {
     if (running && status?.rtmp?.includes('Fehler')) {
       $('#stage-title').textContent = 'RTMP-Verbindung fehlgeschlagen';
@@ -1419,10 +1468,11 @@ function renderSetup(st) {
   transport.hidden = !running || local;
   if (!transport.hidden) {
     const streams = status?.rtmp_transport || [];
-    const traffic = streams.map(([sent, ack], i) => (i ? '9:16' : '16:9') + ' · ' +
+    const traffic = streams.map(([sent, ack], i) => (status.live?.[i]?.target || (i ? '9:16' : '16:9')) + ' · ' +
       fmt.format(sent/1e6) + ' MB gesendet · ' + (ack ? fmt.format(ack/1e6) + ' MB vom Server quittiert' : 'noch keine RTMP-Quittung'));
     transport.textContent = [status?.encoder, ...traffic].filter(Boolean).join(' · ') || 'Verbindung wird aufgebaut …';
   }
+  $('#yt-account').hidden = platform !== 'youtube' || st.user.role!=='admin';
   $('#yt-studio').hidden = platform !== 'youtube';
   $('#yt-start').textContent = busy ? 'Bitte warten …' : local ? (running ? 'Test stoppen' : 'Test starten') : running ? 'Stream stoppen' : 'Stream starten';
   $('#yt-start').toggleAttribute('data-live', running);
@@ -1451,3 +1501,29 @@ function renderSetup(st) {
 }
 const renderAdvanced = render;
 render = function (st) { renderAdvanced(st); renderSetup(st); };
+
+$('#caption-link').ontoggle=()=>{
+  if(!$('#caption-link').open)return;
+  const url=new URL('/captions',location.href);
+  const local=['localhost','127.0.0.1','[::1]'].includes(url.hostname);
+  $('#caption-qr').hidden=local;
+  $('#qr-help').textContent=local?'Für ein Handy die Oberfläche über die LAN-Adresse des Senderechners öffnen. Zugriff mit Benutzerkonten absichern.':'Mit dem Handy im selben Netz scannen. Anmeldung und Berechtigungen gelten auch hier.';
+  if(local)return;
+  const qr=LzQR.create(url.href).modules, c=$('#caption-qr'),ctx=c.getContext('2d');
+  c.width=c.height=(qr.size+8)*6;
+  ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle='black';
+  for(let y=0;y<qr.size;y++)for(let x=0;x<qr.size;x++)if(qr.get(y,x))ctx.fillRect((x+4)*6,(y+4)*6,6,6);
+};
+
+function siteSeek(wall_ms){return api('POST','/api/rsp/seek',{wall_ms});}
+for(const [id,delta] of [['#seek-minus',-5000],['#seek-plus',5000]])
+  $(id).onclick=()=>{const t=last?.runtime.status?.playout?.feed.wall_ms;if(t)siteSeek(t+delta);};
+$('#seek-live').onclick=()=>api('POST','/api/rsp/catchup');
+async function siteChat(text=''){
+  const items=await api('POST','/api/rsp/chat',{text});
+  $('#site-log').replaceChildren(...items.slice(-12).map(m=>{
+    const row=document.createElement('li');row.textContent=new Date(m.at).toLocaleTimeString()+' · '+m.name+' · '+m.text;return row;
+  }));
+}
+$('#site-send').onsubmit=async e=>{e.preventDefault();const field=$('#site-send input');await siteChat(field.value);field.value='';};
+setInterval(()=>{if($('#site-chat').open&&!$('#site-chat').hidden&&!document.hidden)siteChat().catch(()=>{});},4000);

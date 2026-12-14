@@ -80,3 +80,15 @@ Nebenbefund: Mit `vtdec_hw` dauert die Station SRT+Demux+Decode bei H.265 450–
 1. **Sofort:** „Hochwertig“ nutzt jetzt `method=lanczos envelope=3`. Das kostet +1,2 ms je Bild und bringt messbar mehr ohne Nebenwirkung.
 2. **Einen neuen Skalierer bauen lohnt sich nur als GPU-Verfahren mit kantenadaptivem 2× wie RAVU oder FSRCNNX, mit Antiringing und in 10 bit.** Mit klassischen Filtern ist das Ziel von +1,5 dB nicht zu erreichen, die Zahlen hier zeigen höchstens +0,7 dB. Vor dem Umbau wäre ein libplacebo-Prüfstand nötig, über ffmpeg mit libplacebo oder mpv, um den Gewinn erst zu messen.
 3. Den Einfluss von Nachschärfen immer mit VMAF-NEG und PSNR prüfen, nie mit dem 4K-VMAF allein.
+
+### Nachmessung zu #35
+
+VMAF-NEG und PSNR-Y in dB laut [Messreihe](https://github.com/larszu/lz-streamer/issues/35).
+
+| Verfahren | Kamera | Testbild |
+|---|---|---|
+| GStreamer Lanczos e3 | 94,84 / 53,31 | 83,28 / 38,12 |
+| RAVU-lite r3 | 95,19 / 53,22 | 85,71 / 38,56 |
+| FSRCNNX 8 | 95,17 / 52,99 | 89,09 / 39,19 |
+
+Kein Kandidat erreicht auf beiden Motiven zugleich +3 VMAF-NEG und +1,5 dB. Lanczos bleibt aktiv.

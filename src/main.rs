@@ -182,10 +182,10 @@ fn config_path(custom: Option<PathBuf>) -> PathBuf {
     })
 }
 
-fn load_config(path: &PathBuf) -> Config {
-    let mut c: Config = std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+fn load_config(path: &PathBuf) -> Result<Config> {
+    let mut c: Config = lz_streamer::vault::load(path)?;
     c.normalize();
-    c
+    Ok(c)
 }
 
 fn main() -> Result<()> {
@@ -206,7 +206,11 @@ fn main() -> Result<()> {
             Ok(())
         }
         Cmd::Channel { config, preview } => {
-            let cfg: Config = serde_json::from_slice(&std::fs::read(&config)?)?;
+            let cfg: Config = if config.as_os_str()=="-" {
+                let mut line=String::new();
+                std::io::stdin().read_line(&mut line)?;
+                serde_json::from_str(&line)?
+            } else { serde_json::from_slice(&std::fs::read(&config)?)? };
             let opts = ChannelOptions { preview_path: preview };
             // macOS: Videofenster brauchen die Ereignisschleife im Hauptthread
             let windowed = cfg.role == Role::Decoder && cfg.decoder.output == OutputKind::Window;
@@ -332,7 +336,7 @@ fn main() -> Result<()> {
 
 #[tokio::main]
 async fn serve(port: u16, bind: String, cfg_path: PathBuf, autostart: bool, https: bool, osc: String, desktop: bool) -> Result<()> {
-    let cfg = load_config(&cfg_path);
+    let cfg = load_config(&cfg_path)?;
     let run_dir = std::env::temp_dir().join(format!("lz-streamer-{port}"));
     let data = lz_streamer::admin::DataDir::new(cfg_path.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from(".")));
     let sup = Supervisor::new(cfg, cfg_path.clone(), run_dir, data.recordings());

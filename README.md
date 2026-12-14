@@ -11,7 +11,7 @@ LZ Streamer combines hardware-accelerated encoding, IP video transport, live str
   <img src="docs/screenshots/betrieb.png" alt="LZ Streamer web interface with live preview, encoder status and SRT channel" width="100%">
 </picture>
 
-> **Development status:** The release configuration is currently v0.6.1. Features described here reflect the documented implementation on the main branch; hardware support and real-world interoperability vary by platform, installed plugins and destination. LZ Streamer is not yet a YouTube Live Verified encoder or Preferred Partner.
+> **Development status:** The release configuration is currently v0.7.0. Features described here reflect the documented implementation on the main branch; hardware support and real-world interoperability vary by platform, installed plugins and destination. LZ Streamer is not yet a YouTube Live Verified encoder or Preferred Partner.
 
 ## Overview
 
@@ -153,18 +153,13 @@ The second stream has an independent bitrate limit and reconnect path. Crop posi
 
 This feature applies to the direct encoder, not TS passthrough or buffered receiver output. Changing encoder settings currently restarts the running channel; avoid such changes during a live program.
 
-### YouTube integration status
+### Latency and YouTube setup
 
-| Implemented / documented | Planned or awaiting validation |
-| --- | --- |
-| Manual stream-key workflow and platform presets | [OAuth account connection and channel selection](https://github.com/larszu/lz-streamer/issues/101) |
-| Horizontal and vertical RTMP(S) output | [Event management through the Live Streaming API](https://github.com/larszu/lz-streamer/issues/102) |
-| Local encoder status and RTMP acknowledgements | [YouTube Stream Health API](https://github.com/larszu/lz-streamer/issues/103) |
-| HEVC Enhanced RTMP; AV1 | [YouTube-specific HEVC/AV1 interoperability](https://github.com/larszu/lz-streamer/issues/114) |
-| Generic HLS output and HDR signaling | [YouTube HLS ingest](https://github.com/larszu/lz-streamer/issues/113) and [HDR end-to-end testing](https://github.com/larszu/lz-streamer/issues/115) |
-| Local reconnect and standby | [Primary/backup YouTube ingest](https://github.com/larszu/lz-streamer/issues/105) |
+Use balanced mode first. Realtime prioritizes short queues. Broadcast tolerates longer network stalls. Queue limits adapt to pressure within 100–300, 300–900 or 800–2400 ms respectively. The internal delay reads the timestamp age at the encoder tap. Check the platform preview separately for end-to-end delay. Audio lead is a packet timing indicator. Measure lip sync with a flash and click.
 
-Direct YouTube SRT ingest depends on official access and remains a [feasibility task](https://github.com/larszu/lz-streamer/issues/106). The [certification test matrix](https://github.com/larszu/lz-streamer/issues/122) and [partner application](https://github.com/larszu/lz-streamer/issues/123) track future work. No official YouTube endorsement is claimed.
+For manual setup choose YouTube, enter the server and key separately, then check the preview in Studio. Use normal platform latency for UHD. Backup adds a parallel sender to the secondary YouTube server and needs extra upload capacity. For optional account control enable YouTube Data API v3, provision a Desktop OAuth client and set LZS_YOUTUBE_CLIENT to its JSON path in the server environment before launch. Open the local interface as administrator. Connect in the system browser, check the selected channel, choose an event and bind its stream. Keep test events private. Account controls, health, chat and statistics need live account validation.
+
+See [setup and acceptance matrix](docs/youtube-live-verified.md) and [issue status](docs/issues-0.7.md) for limitations. No official endorsement is claimed.
 
 ## Audio, accessibility and graphics
 
@@ -182,7 +177,7 @@ See [speech enhancement](docs/klare-sprache.md) and [caption measurements](docs/
 - Record simultaneously to segmented MPEG-TS or fragmented MP4, including multiple audio tracks and caption sidecars where supported.
 - Browse and download recordings; optionally remove the oldest files when disk space runs low.
 - Upload completed segments to S3, SFTP or WebDAV through a persistent queue with bandwidth limiting, retry/backoff and optional deletion after successful delivery.
-- Provide HLS/DASH playback with multiple synchronized video renditions, selectable audio languages and captions. Generic HLS uploads use HTTP PUT; the YouTube-specific ingest implementation is tracked separately.
+- Provide HLS/DASH playback with multiple synchronized video renditions, selectable audio languages and captions. Generic HLS uploads use HTTP PUT; YouTube upload uses a single muxed TS rendition with separate HTTPS handling.
 - HLS playlists mark discontinuities following a channel restart. Local test playback: `/hls-test`.
 
 Endpoints: `/hls/index.m3u8` (HLS) and `/hls/index.mpd` (DASH with CMAF).
@@ -202,7 +197,7 @@ Download the appropriate package from [GitHub Releases](https://github.com/larsz
 For Ubuntu, use the actual filename of the downloaded package:
 
 ```bash
-sudo apt install ./lz-streamer-0.6.1-linux-amd64.deb
+sudo apt install ./lz-streamer-0.7.0-linux-amd64.deb
 ```
 
 The embedded interface opens in the default browser. Closing the browser does not stop streaming. Stop active streams and recordings before upgrading. The macOS menu bar or terminal Ctrl+C can stop the service.
@@ -248,7 +243,7 @@ The following is a reference to the documented endpoints, not a versioned extern
 | `GET/PUT /api/settings` | Scheduling, alarms, retention and monitoring |
 | `GET /api/alarms`, `/api/stats?minutes=`, `/api/system`, `/api/report.csv` | Health and reporting |
 | `POST /api/mail/test` | Test alarm email |
-| `GET /api/diagnose.json`, `/api/config/export` | Redacted diagnostics / full configuration export |
+| `GET /api/diagnose.json`, `/api/config/export` | Redacted diagnostics / redacted configuration export |
 | `GET/POST /api/standby` | Standby images |
 | `GET /api/recordings` | Recordings; download/delete/upload actions |
 | `GET/PUT /api/uploads` | Upload destinations; retry/clear queue actions |
@@ -270,7 +265,7 @@ OGraf OSC commands: `/lzs/gfx/show`, `/next`, `/prev`, `/update`, `/stop`, `/cle
 ### Security and operational notes
 
 - The web interface is open until users are configured; the first user becomes administrator. Configure authentication before exposing the service to other hosts.
-- Stream keys and SRT passwords currently reside in local configuration in plaintext; full configuration exports can contain secrets. Never share them or commit them to Git. The UI masks RTMP keys and diagnostic exports are redacted. Secure storage improvements are tracked in [#107](https://github.com/larszu/lz-streamer/issues/107).
+- **Back up before upgrading.** Opening legacy configuration, upload settings and profiles can migrate them to AES-256-GCM (LZS1). Older versions cannot open migrated files. Preserve the matching .lz-master-key beside the file or provision LZS_KEY_FILE with 32 raw bytes before first use. Protect the entire directory including backups. The default file key (0600 on Unix, inherited permissions on Windows) allows anyone with directory access to decrypt the data. Review old exports, temporary files and unused profiles for plaintext. Redacted API exports cannot restore credentials.
 - TLS supports generated self-signed certificates or custom PEM certificates. Use trusted certificates and restrict network access for remote operation.
 - Keep production endpoints on trusted networks; do not expose unauthenticated services to the public internet.
 
@@ -343,7 +338,7 @@ The [issue tracker](https://github.com/larszu/lz-streamer/issues) is the source 
 
 | Area | Next steps |
 | --- | --- |
-| YouTube | OAuth, event lifecycle, health, backup ingest, live chat, statistics and certification ([#101–#123](https://github.com/larszu/lz-streamer/issues/122)) |
+| YouTube | Live acceptance of OAuth, event lifecycle, health, backup ingest, live chat, statistics and certification ([#101–#123](https://github.com/larszu/lz-streamer/issues/122)) |
 | Release quality | [macOS notarization](https://github.com/larszu/lz-streamer/issues/112), [credential storage](https://github.com/larszu/lz-streamer/issues/107), [English UI](https://github.com/larszu/lz-streamer/issues/92) |
 | Reliability | [72-hour stability and A/V sync test](https://github.com/larszu/lz-streamer/issues/108), extended TS and decoder testing |
 | Hardware | [Physical SDI capture/output validation](https://github.com/larszu/lz-streamer/issues/37), further GPU and IRD testing |

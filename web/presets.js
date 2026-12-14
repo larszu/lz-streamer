@@ -9,6 +9,11 @@ const streaming = (() => {
     custom: { name: 'RTMP', server: '', limit: 6000 },
   };
   const profiles = {
+    '720p60': [1280,720,60,8000],
+    '1440p30': [2560,1440,30,21000],
+    '1440p60': [2560,1440,60,34000],
+    '2160p59.94': [3840,2160,60,50000],
+    '1080p59.94': [1920,1080,60,17000],
     '720p30': [1280, 720, 30, 8000],
     '2160p25': [3840, 2160, 25, 42000],
     '2160p30': [3840, 2160, 30, 42000],
@@ -41,7 +46,7 @@ const streaming = (() => {
   }
   // Primary and portrait targets share one upload budget. Reserve 25% for
   // variation and overhead, then allocate AAC before reducing video rates.
-  function settings(quality, platform, codec = 'h264', dual = false, upload = 0) {
+  function settings(quality, platform, codec = 'h264', dual = false, upload = 0, backup = false) {
     const [width, height, fps, rate] = profiles[quality];
     const enhanced = codec !== 'h264';
     const uhd = height === 2160, fast = fps > 30;
@@ -50,26 +55,28 @@ const streaming = (() => {
     const hd = enhanced ? (fast ? 12000 : 10000) : (fast ? 17000 : 14000);
     const small = enhanced ? 6000 : 8000;
     const recommended = limit ? (height === 720 ? 4000 : limit) :
-      enhanced ? (uhd ? (fast ? 35000 : 30000) : height === 720 ? small : hd) : rate;
+      enhanced ? (uhd ? (fast ? 35000 : 30000) : height === 1440 ? (fast ? 24000 : 15000) : height === 720 ? small : hd) : rate;
     const floor = limit ? recommended : uhd ? (enhanced ? (fast ? 10000 : 8000) : (fast ? 14000 : 11000)) :
-      height === 720 ? (enhanced ? 2000 : 3000) : (enhanced ? 4000 : fast ? 6000 : 5000);
+      height === 1440 ? (enhanced ? 6000 : fast ? 8000 : 7000) : height === 720 ? (enhanced ? 2000 : 3000) : (enhanced ? 4000 : fast ? 6000 : 5000);
     const portrait = dual ? (uhd ? hd : small) : 0;
-    const audio = dual ? 256 : 128;
+    const copies=backup ? 2 : 1;
+    const audio = 128*(copies+Number(dual));
     const budget = upload > 0 && platform !== 'local' ? Math.floor(upload * 750) - audio : Infinity;
-    const minTotal = floor + Math.min(floor, portrait);
+    const minTotal = copies*floor + Math.min(floor, portrait);
     const insufficient = budget < minTotal;
     // The second encoder uses min(main rate, portrait preset).
     const available = Math.max(minTotal, budget);
-    const bitrate_kbps = Math.min(recommended, Math.max(Math.floor(available / 2), available - portrait));
+    const bitrate_kbps = Math.min(recommended, Math.max(Math.floor(available / (copies+1)), Math.floor((available - portrait)/copies)));
     const vertical = Math.min(bitrate_kbps, portrait);
     return {width, height, fps, bitrate_kbps, vertical, recommended, insufficient,
-      need: Math.ceil((bitrate_kbps + vertical + audio) / 750),
-      total: (bitrate_kbps + vertical + audio) / 1000};
+      need: Math.ceil((copies*bitrate_kbps + vertical + audio) / 750),
+      total: (copies*bitrate_kbps + vertical + audio) / 1000};
   }
-  function configure(current, { platform, base, key, key2, dual, follow, quality, codec = 'h264', upload = 0 }) {
+  function configure(current, { platform, base, key, key2, dual, follow, quality, backup = false, latency = 'balanced', codec = 'h264', upload = 0 }) {
     const next = structuredClone(current);
     const e = next.encoder;
     const local = platform === 'local';
+    backup = platform==='youtube' && backup;
     dual = platform === 'youtube' && dual;
     const url = local ? e.rtmp.url : target(base, key, platform);
     const portrait = dual ? target(base, key2, platform) : '';
@@ -77,17 +84,17 @@ const streaming = (() => {
     for (const [value, old] of [[url, e.rtmp.url], [portrait, e.rtmp.portrait_url]]) {
       if (value.endsWith('/•••') && value !== old) throw new Error('Die Stream-URL hat sich geändert. Bitte den Key erneut eingeben.');
     }
-    const {width, height, fps, bitrate_kbps, insufficient} = settings(quality, platform, codec, dual, upload);
+    const {width, height, fps, bitrate_kbps, insufficient} = settings(quality, platform, codec, dual, upload, backup);
     if (insufficient) throw new Error('Upload zu knapp. Kleinere Auflösung wählen oder Hochformat abschalten.');
     if (codec === 'av1') {
       e.record.enabled = false;
       e.captions.source = 'off';
       if (e.anc) Object.assign(e.anc, {st2038: false, scte35: false});
     }
-    Object.assign(e.video, { width, height, fps, bitrate_kbps, codec, scale_quality: 'high', encoder: 'auto',
+    Object.assign(e.video, { width, height, fps, ntsc: quality.endsWith('59.94'), bitrate_kbps, codec, scale_quality: 'high', encoder: 'auto',
       interlaced: false, chroma: '420-8', transfer: 'sdr', gop_ms: 2000, bframes: 0,
       profile: '', level: '', extra: '', entropy: 'auto' });
-    Object.assign(e.rtmp, { enabled: true, skip_srt: true, local_test: local, url, portrait: dual,
+    Object.assign(e.rtmp, { enabled: true, backup, latency, skip_srt: true, local_test: local, url, portrait: dual,
       portrait_url: dual ? portrait : e.rtmp.portrait_url, follow_motion: follow, center_pct: 50 });
     if (/^rtmps?:/i.test(e.srt.host)) Object.assign(e.srt, { host: '', mode: 'listener' });
     e.input.net.mode = 'transcode';

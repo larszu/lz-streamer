@@ -28,6 +28,8 @@ pub struct App {
     pub caps: Capabilities,
     pub devices: RwLock<Vec<CaptureDevice>>,
     pub users: RwLock<Vec<User>>,
+    pub(crate) intercom:Mutex<std::collections::VecDeque<serde_json::Value>>,
+    youtube: Mutex<()>,
     sessions: Mutex<HashMap<String, (String, Role)>>,
     pub renderer: Arc<crate::renderer::RendererHub>,
     /// Plugin-Scan läuft gerade
@@ -50,6 +52,8 @@ impl App {
             caps,
             devices: RwLock::new(devices),
             users: RwLock::new(users),
+            intercom:Default::default(),
+            youtube: Mutex::new(()),
             sessions: Mutex::new(HashMap::new()),
             renderer: Arc::default(),
             plugin_scanning: Arc::default(),
@@ -70,7 +74,7 @@ type S = State<Arc<App>>;
 
 const INDEX: &str = include_str!("../web/index.html");
 const CSS: &str = include_str!("../web/app.css");
-const JS: &str = concat!(include_str!("../web/presets.js"), "\n", include_str!("../web/app.js"));
+const JS: &str = concat!(include_str!("../web/presets.js"), "\n", include_str!("../web/app.js"), "\n", include_str!("../web/youtube.js"),"\n",include_str!("../web/listen.js"),"\n",include_str!("../web/language.js"));
 const HLS_JS: &str = include_str!("../web/vendor/hls.min.js");
 const HLS_TEST: &str = include_str!("../web/hls-test.html");
 const FONT: &[u8] = include_bytes!("../web/fonts/public-sans-latin-wght-normal.woff2");
@@ -93,6 +97,14 @@ pub fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/", get(|| async { asset("text/html; charset=utf-8", INDEX) }))
         .route("/app.css", get(|| async { asset("text/css; charset=utf-8", CSS) }))
+        .route("/captions",get(||async{asset("text/html; charset=utf-8",include_str!("../web/captions.html"))}))
+        .route("/vendor/qr.js",get(||async{asset("text/javascript; charset=utf-8",include_str!("../web/vendor/qr.js"))}))
+        .route("/vendor/qr-LICENSE.txt",get(||async{asset("text/plain",include_str!("../web/vendor/qr-LICENSE.txt"))}))
+        .route("/api/captions/live",get(|State(app): S|async move{
+            let snapshot=app.sup.snapshot().await;
+            let c=snapshot.status.filter(|_|snapshot.running).map(|s|s.captions).unwrap_or_default();
+            ([(header::CACHE_CONTROL,"no-store")],Json(json!({"text":c.text,"second_text":c.second_text})))
+        }))
         .route("/app.js", get(|| async { asset("text/javascript; charset=utf-8", JS) }))
         .route("/fonts/public-sans.woff2", get(|| async { asset("font/woff2", FONT) }))
         .route("/fonts/public-sans-ext.woff2", get(|| async { asset("font/woff2", FONT_EXT) }))
@@ -101,7 +113,9 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/hls/{name}", get(hls_file))
         .route("/metrics", get(metrics))
         .route("/hls-test", get(|| async { asset("text/html; charset=utf-8", HLS_TEST) }))
+        .route("/api/listen",get(listen))
         .route("/api/state", get(state))
+        .route("/api/youtube",post(youtube))
         .route("/api/config", get(get_config).put(put_config))
         .route("/api/start", post(start))
         .route("/api/stop", post(stop))
@@ -390,6 +404,62 @@ async fn state(State(app): S, headers: HeaderMap) -> impl IntoResponse {
     }))
 }
 
+async fn youtube(State(app): S, axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>, headers:HeaderMap, Json(req):Json<serde_json::Value>) -> Response {
+    let host=headers.get(header::HOST).and_then(|h|h.to_str().ok()).unwrap_or("");
+    let origin=headers.get(header::ORIGIN).and_then(|h|h.to_str().ok()).unwrap_or("");
+    if !peer.ip().is_loopback() || !matches!(host.split(':').next(),Some("localhost"|"127.0.0.1")) ||
+       (origin!=format!("http://{host}") && origin!=format!("https://{host}")) {
+        return err(StatusCode::FORBIDDEN,"YouTube-Konto nur lokal am Senderechner verwalten.");
+    }
+    let Ok(_lock)=app.youtube.try_lock() else {return err(StatusCode::CONFLICT,"YouTube-Anfrage läuft noch.")};
+    let dir=app.ops.data.root.clone();
+    let changes=matches!(req["action"].as_str(),Some("bind"|"use"));
+    if changes && app.sup.snapshot().await.running {return err(StatusCode::CONFLICT,"Vor dem Wechsel den Stream stoppen.");}
+    let before=app.sup.config().await;
+    let mut cfg=before.clone();
+    let result=tokio::task::spawn_blocking(move ||crate::youtube::execute(&dir,&req,&mut cfg).map(|v|(v,cfg))).await;
+    match result {
+        Ok(Ok((v,cfg)))=>{
+            if changes {
+                if app.sup.config().await!=before || app.sup.snapshot().await.running {
+                    return err(StatusCode::CONFLICT,"Konfiguration geändert. Stream-Zuordnung prüfen.");
+                }
+                if let Err(e)=app.sup.set_config(cfg).await{return err(StatusCode::CONFLICT,e.to_string());}
+            }
+            Json(v).into_response()
+        }
+        Ok(Err(e))=>err(StatusCode::BAD_REQUEST,e.to_string()),
+        Err(_)=>err(StatusCode::INTERNAL_SERVER_ERROR,"YouTube-Anfrage fehlgeschlagen")
+    }
+}
+
+async fn listen(State(app):S,headers:HeaderMap,ws:axum::extract::WebSocketUpgrade)->Response{
+    use axum::extract::ws::Message;
+    let host=headers.get(header::HOST).and_then(|h|h.to_str().ok()).unwrap_or("");
+    let origin=headers.get(header::ORIGIN).and_then(|h|h.to_str().ok()).unwrap_or("");
+    if (origin!=format!("http://{host}") && origin!=format!("https://{host}")) || !app.sup.config().await.encoder.audio.listen {
+        return err(StatusCode::FORBIDDEN,"Abhören nicht freigegeben");
+    }
+    ws.on_upgrade(move|mut socket|async move{
+        let mut feed=app.sup.listen.subscribe();
+        let mut heartbeat=tokio::time::interval(std::time::Duration::from_secs(1));
+        loop {
+            tokio::select!{
+                _=heartbeat.tick()=>{
+                    if !app.users.read().await.is_empty() && current_user(&app,&headers).await.is_none(){break;}
+                    if !app.sup.config().await.encoder.audio.listen || !app.sup.command(&ChildCmd::Listen).await{break;}
+                }
+                next=feed.recv()=>match next {
+                    Ok(p)=>if socket.send(Message::Binary(p)).await.is_err(){break;},
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_))=>continue,
+                    Err(_)=>break
+                },
+                msg=socket.recv()=>if matches!(msg,None|Some(Err(_))|Some(Ok(Message::Close(_)))){break;}
+            }
+        }
+    })
+}
+
 async fn get_config(State(app): S) -> impl IntoResponse {
     let mut cfg = app.sup.config().await;
     crate::relay::mask_config(&mut cfg);
@@ -398,6 +468,14 @@ async fn get_config(State(app): S) -> impl IntoResponse {
 
 async fn put_config(State(app): S, Json(mut cfg): Json<Config>) -> Response {
     crate::relay::keep_secrets(&mut cfg, &app.sup.config().await);
+    let current=app.sup.config().await;
+    for (i,c) in current.channels.iter().enumerate() {
+        if cfg.channels.get(i)!=Some(c) && c.role==crate::config::Role::Encoder && (c.encoder.rtmp.youtube() || c.encoder.hls.youtube()) {
+            if let Some(ch)=app.channels.get(i).await {
+                if ch.snapshot().await.running {return err(StatusCode::CONFLICT,"YouTube-Kanal vor Änderungen stoppen.");}
+            }
+        }
+    }
     let r = &cfg.encoder.rtmp;
     if r.url.contains(crate::relay::MASK) || r.portrait_url.contains(crate::relay::MASK) {
         return err(StatusCode::BAD_REQUEST, "Bitte den Stream-Key erneut eingeben.");
@@ -605,7 +683,7 @@ struct NameReq {
 async fn save_preset(State(app): S, Json(r): Json<NameReq>) -> Response {
     let Some(name) = admin::safe_name(&r.name) else { return err(StatusCode::BAD_REQUEST, "Ungültiger Name") };
     let cfg = app.sup.config().await;
-    match admin::save_json(&app.ops.data.presets().join(format!("{name}.json")), &cfg) {
+    match crate::vault::save(&app.ops.data.presets().join(format!("{name}.json")), &cfg) {
         Ok(()) => ok(),
         Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
@@ -679,7 +757,7 @@ fn mask_secrets(v: &mut serde_json::Value) {
     match v {
         serde_json::Value::Object(m) => {
             for (k, x) in m.iter_mut() {
-                let secret = ["passphrase", "password", "stream_key", "key", "token", "portrait_url"].iter().any(|s| k == s) || (k == "url" && x.as_str().is_some_and(|u| u.trim_start().to_ascii_lowercase().starts_with("rtmp")));
+                let secret = ["passphrase", "streamid", "password", "stream_key", "key", "token", "portrait_url", "upload_header", "upload_url", "url", "secret"].iter().any(|s| k == s) || (k == "url" && x.as_str().is_some_and(|u| u.trim_start().to_ascii_lowercase().starts_with("rtmp")));
                 if secret && x.as_str().is_some_and(|s| !s.is_empty()) {
                     *x = json!("•••");
                 } else {
@@ -719,13 +797,24 @@ async fn diagnose(State(app): S) -> Response {
         .into_response()
 }
 
-/// Kanal als Datei: vollständige Konfiguration (mit Passwörtern, für ein zweites Gerät).
+/// Export ohne Zugangsdaten.
 /// Einspielen geht über `PUT /api/config`.
 async fn config_export(State(app): S) -> Response {
+    let mut export=serde_json::to_value(app.sup.config().await).unwrap();
+    mask_secrets(&mut export);
+    fn clear(v:&mut serde_json::Value) {
+        match v {
+            serde_json::Value::Object(o)=>o.values_mut().for_each(clear),
+            serde_json::Value::Array(a)=>a.iter_mut().for_each(clear),
+            serde_json::Value::String(s) if s==crate::relay::MASK=>s.clear(),
+            _=>{}
+        }
+    }
+    clear(&mut export);
     let name = format!("lz-streamer-kanal-{}.json", chrono::Local::now().format("%Y-%m-%d"));
     (
         [(header::CONTENT_TYPE, "application/json".to_string()), (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\""))],
-        serde_json::to_vec_pretty(&app.sup.config().await).unwrap_or_default(),
+        serde_json::to_vec_pretty(&export).unwrap_or_default(),
     )
         .into_response()
 }

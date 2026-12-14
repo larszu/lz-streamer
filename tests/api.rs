@@ -314,7 +314,7 @@ async fn diagnose_and_export() {
     }
     let (_, exp) = get("/api/config/export").await;
     let back: Config = serde_json::from_str(&exp).unwrap();
-    assert_eq!(back.encoder.srt.passphrase, "geheim-123456");
+    assert!(back.encoder.srt.passphrase.is_empty());
 }
 
 #[tokio::test]
@@ -334,7 +334,10 @@ async fn upload_secrets_never_returned() {
     back["limit_kbps"] = json!(500);
     call(&r, "PUT", "/api/uploads", Some(back), None).await;
     let file = std::fs::read_to_string(root.join("upload.json")).unwrap();
-    assert!(file.contains("streng-geheim") && file.contains("500"));
+    assert!(!file.contains("streng-geheim"));
+    let decoded: Value = lz_streamer::vault::load(&root.join("upload.json")).unwrap();
+    assert_eq!(decoded["limit_kbps"],500);
+    assert_eq!(decoded["targets"][0]["secret"], "streng-geheim");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -355,6 +358,8 @@ fn web_scripts_parse() {
         eprintln!("node fehlt – Test übersprungen");
         return;
     }
-    let out = std::process::Command::new("node").args(["--check", "web/app.js"]).output().unwrap();
-    assert!(out.status.success(), "web/app.js: {}", String::from_utf8_lossy(&out.stderr));
+    for file in ["web/presets.js","web/app.js","web/youtube.js","web/listen.js","web/language.js"]{
+    let out = std::process::Command::new("node").args(["--check",file]).output().unwrap();
+    assert!(out.status.success(), "{file}: {}", String::from_utf8_lossy(&out.stderr));
+    }
 }

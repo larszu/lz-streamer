@@ -29,7 +29,7 @@ fn err(code: StatusCode, text: impl Into<String>) -> Response {
 
 /// Wege ohne Benutzeranmeldung: Geräte melden sich mit ihrem Zugang, der Player ist öffentlich
 pub fn public_path(path: &str) -> bool {
-    matches!(path, "/api/rsp/pair" | "/api/rsp/segment" | "/api/rsp/cue" | "/api/rsp/index") || path.starts_with("/api/rsp/seg/") || path.starts_with("/api/player/")
+    matches!(path, "/api/rsp/pair" | "/api/rsp/site-messages" | "/api/rsp/segment" | "/api/rsp/cue" | "/api/rsp/index") || path.starts_with("/api/rsp/seg/") || path.starts_with("/api/player/")
 }
 
 pub fn routes() -> Router<Arc<App>> {
@@ -58,6 +58,9 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/api/rsp/pair-with", post(pair_with))
         .route("/api/rsp/unpair", post(unpair))
         .route("/api/rsp/mark", post(mark))
+        .route("/api/rsp/seek",post(seek))
+        .route("/api/rsp/site-messages",post(site_messages))
+        .route("/api/rsp/chat",post(chat))
 }
 
 fn relay_root(app: &App) -> PathBuf {
@@ -324,7 +327,7 @@ async fn index(State(app): S, headers: HeaderMap, Query(q): Query<IndexQ>) -> Re
     }
     let Some(dir) = find_session(&relay_root(&app), &q.session) else { return err(StatusCode::NOT_FOUND, "keine Sendung") };
     let id = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    Json(json!({"session": id, "segments": rsp::read_index(&dir)})).into_response()
+    Json(json!({"session": id,"cues":read_cues(&dir), "segments": rsp::read_index(&dir)})).into_response()
 }
 
 async fn serve_segment(root: PathBuf, session: &str, name: &str) -> Response {
@@ -701,8 +704,35 @@ fn restore_target(value: &mut String, old: &str) {
     if *value == masked_target(old) { *value = old.into(); }
 }
 
+fn protected(cfg:&mut crate::config::Config,old:Option<&crate::config::Config>){
+    use crate::config::SrtConfig;
+    let field=|s:&mut String,original:Option<&String>| {
+        if old.is_none(){if !s.is_empty(){*s=MASK.into()}}
+        else if s==MASK {*s=original.cloned().unwrap_or_default()}
+    };
+    let srt=|s:&mut SrtConfig,o:Option<&SrtConfig>| {
+        field(&mut s.passphrase,o.map(|v|&v.passphrase));
+        field(&mut s.streamid,o.map(|v|&v.streamid));
+    };
+    for (i,(e,d)) in std::iter::once((&mut cfg.encoder,&mut cfg.decoder)).chain(cfg.channels.iter_mut().map(|c|(&mut c.encoder,&mut c.decoder))).enumerate(){
+        let prev=old.and_then(|c|if i==0 {Some((&c.encoder,&c.decoder))}else{c.channels.get(i-1).map(|p|(&p.encoder,&p.decoder))});
+        let p=prev.map(|v|v.0);
+        srt(&mut d.srt,prev.map(|v|&v.1.srt));
+        srt(&mut e.srt,p.map(|v|&v.srt));
+        srt(&mut e.input.net.srt,p.map(|v|&v.input.net.srt));
+        field(&mut e.input.net.url,p.map(|v|&v.input.net.url));
+        field(&mut e.hls.upload_header,p.map(|v|&v.hls.upload_header));
+        field(&mut e.hls.upload_url,p.map(|v|&v.hls.upload_url));
+        for (j,out) in e.outputs.iter_mut().enumerate(){srt(&mut out.srt,p.and_then(|v|v.outputs.get(j)).map(|o|&o.srt));}
+    }
+    for (i,d) in cfg.relay.destinations.iter_mut().enumerate(){
+        srt(&mut d.srt,old.and_then(|c|c.relay.destinations.get(i)).map(|v|&v.srt));
+    }
+}
+
 /// Gerätezugänge und Stream-Schlüssel nicht an die Oberfläche geben
 pub fn mask_config(cfg: &mut crate::config::Config) {
+    protected(cfg,None);
     let m = |s: &mut String| {
         if !s.is_empty() {
             *s = MASK.into();
@@ -727,6 +757,7 @@ pub fn mask_config(cfg: &mut crate::config::Config) {
 
 /// Beim Speichern: maskierte Werte durch die gespeicherten ersetzen
 pub fn keep_secrets(new: &mut crate::config::Config, old: &crate::config::Config) {
+    protected(new,Some(old));
     restore_target(&mut new.encoder.rtmp.url, &old.encoder.rtmp.url);
     restore_target(&mut new.encoder.rtmp.portrait_url, &old.encoder.rtmp.portrait_url);
     if new.encoder.rsp.token == MASK {
@@ -793,4 +824,39 @@ mod tests {
         super::keep_secrets(&mut shown, &old);
         assert_eq!(shown.channels[0].encoder.rsp.token, "geheim2");
     }
+}
+
+async fn seek(State(app):S, Json(req):Json<serde_json::Value>)->Response {
+    let Some(wall_ms)=req["wall_ms"].as_u64() else{return err(StatusCode::BAD_REQUEST,"Marke fehlt")};
+    if app.sup.config().await.role!=Role::Decoder || !app.sup.command(&crate::channel::ChildCmd::Seek{wall_ms}).await {
+        return err(StatusCode::CONFLICT,"Kein laufender Standort-Decoder")
+    }
+    Json(json!({"ok":true})).into_response()
+}
+async fn messages(app:&App,who:&str,request:&serde_json::Value)->Response{
+    let mut list=app.intercom.lock().await;
+    if let Some(text)=request["text"].as_str().map(str::trim).filter(|s|!s.is_empty()){
+        if list.len()>=60{list.pop_front();}
+        list.push_back(json!({"at":now_ms(),"name":who.chars().take(60).collect::<String>(),"text":text.chars().take(300).collect::<String>()}));
+    }
+    Json(list.clone()).into_response()
+}
+async fn site_messages(State(app):S,headers:HeaderMap,Json(req):Json<serde_json::Value>)->Response{
+    let Some(device)=device_for(&app,&headers) else{return err(StatusCode::UNAUTHORIZED,"Gerät nicht gekoppelt")};
+    messages(&app,&device.name,&req).await
+}
+async fn chat(State(app):S,Json(req):Json<serde_json::Value>)->Response{
+    let cfg=app.sup.config().await;
+    let (url,token)=match cfg.role {
+        Role::Relay=>return messages(&app,"Regie",&req).await,
+        Role::Encoder=>(cfg.encoder.rsp.url,cfg.encoder.rsp.token),
+        Role::Decoder=>(cfg.decoder.relay.url,cfg.decoder.relay.token),
+    };
+    if token.is_empty(){return err(StatusCode::CONFLICT,"Standort nicht gekoppelt")}
+    let response=tokio::task::spawn_blocking(move||{
+        let agent:ureq::Agent=ureq::Agent::config_builder().max_redirects(0).timeout_global(Some(std::time::Duration::from_secs(5))).build().into();
+        let data=agent.post(format!("{}/api/rsp/site-messages",url.trim_end_matches('/'))).header("Authorization",format!("Bearer {token}")).header("Content-Type","application/json").send(req.to_string()).ok()?.into_body().with_config().limit(128*1024).read_to_string().ok()?;
+        serde_json::from_str::<Vec<serde_json::Value>>(&data).ok()
+    }).await;
+    match response {Ok(Some(items))=>Json(items).into_response(),_=>err(StatusCode::BAD_GATEWAY,"Standort-Chat nicht erreichbar")}
 }

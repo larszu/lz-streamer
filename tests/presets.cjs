@@ -77,3 +77,15 @@ test('Warn only after startup and sustained frame loss', () => {
   assert.equal(below(12,400,34),true);
   assert.equal(below(15,520,50),false);
 });
+
+test('Fractional rate, latency and independent backup budget',()=>{
+  for (const height of [1080,2160]) {
+    const e=setup({quality:height+'p59.94',latency:'realtime',backup:true});
+    assert.equal(e.video.ntsc,true);
+    assert.equal(e.rtmp.latency,'realtime');
+    assert.equal(e.rtmp.backup,true);
+  }
+  assert.throws(()=>setup({quality:'2160p60',backup:true,upload:30}));
+  assert.equal(setup({platform:'local',backup:true}).rtmp.backup,false);
+  assert.equal(presets.settings('1080p30','youtube','h264',false,0,true).total,28.256);
+});

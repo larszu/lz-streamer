@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live-Untertitel · LZ Streamer</title>
+<style>
+body{background:#10141b;color:#f8faff;font:1rem system-ui;max-width:65rem;margin:auto;padding:5vw}
+header{display:flex;flex-wrap:wrap;gap:1rem;align-items:center}
+p{font-size:clamp(2rem,6vw,5rem);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.28}
+a{color:#8bd6ff}select,button{padding:.75rem;font:inherit;border-radius:.5rem}
+</style>
+<header><strong>Live-Untertitel</strong><select aria-label="Sprache"><option value="text">CC1 · Original</option><option value="second_text">CC3 · Zweite Sprache</option></select>
+<button onclick="document.documentElement.requestFullscreen?.()">Vollbild</button>
+<a href="/" hidden>Anmelden</a></header>
+<p aria-live="polite"></p>
+<script>
+const line=document.querySelector('p'),lang=document.querySelector('select');
+let prev='',changed=0;
+async function poll(){
+ try{
+  const r=await fetch('/api/captions/live',{cache:'no-store'});
+  document.querySelector('a').hidden=r.status!==401;
+  if(!r.ok)throw Error();
+  const text=(await r.json())[lang.value]||'';
+  if(text!==prev){prev=text;changed=Date.now();}
+  const now=Date.now()-changed<8000?text:'';
+  if(line.textContent!==now)line.textContent=now;
+ }catch{line.textContent='Warte auf Verbindung …';}
+ setTimeout(poll,500);
+}
+poll();
+</script></html>

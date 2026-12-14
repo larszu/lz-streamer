@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::tsmux::{PACKET, RX_AUDIO, TB_SIZE, crc32};
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize, serde::Deserialize, PartialEq)]
 pub struct Tr101290 {
     pub packets: u64,
     pub null_packets: u64,
@@ -385,4 +385,32 @@ mod tests {
         out.push(pcr_packet(0x42, a_cc, (out.len() as f64 * 188.0 * 8.0 / 20e6 * 27e6) as u64, false));
         assert!(analyse(&out.concat()).tstd_tb_overflows > 0);
     }
+}
+
+/// Sample a bounded window, then analyse off the streaming thread.
+#[derive(Default)]
+pub struct Sampler {
+    capture:std::sync::Mutex<(Vec<u8>,Option<std::time::Instant>)>,
+    last:std::sync::Arc<std::sync::Mutex<Option<Tr101290>>>,
+}
+impl Sampler{
+    pub fn push(&self,b:&gstreamer::BufferRef){
+        if b.size()==0 || b.size()%188!=0{return;}
+        let Ok(mut state)=self.capture.try_lock() else{return};
+        if state.1.is_some_and(|t|t.elapsed().as_secs()<10){return}
+        let Ok(buf)=b.map_readable() else{return};
+        if buf[0]!=0x47 && state.0.is_empty(){return}
+        let n=(188*16000-state.0.len()).min(buf.len());
+        state.0.extend_from_slice(&buf[..n]);
+        if state.0.len()==188*16000{
+            let data=std::mem::take(&mut state.0);
+            state.1=Some(std::time::Instant::now());
+            let result=self.last.clone();
+            let _=std::thread::Builder::new().name("tr101290".into()).spawn(move||{
+                let report=analyse(&data);
+                *result.lock().unwrap()=Some(report);
+            });
+        }
+    }
+    pub fn latest(&self)->Option<Tr101290>{self.last.lock().unwrap().clone()}
 }

@@ -512,7 +512,7 @@ pub fn allowed(role: Role, method: &str, path: &str) -> bool {
     if method == "GET" {
         return true;
     }
-    let operator_ok = ["/api/start", "/api/stop", "/api/signal", "/api/keyframe", "/api/caption", "/api/logout", "/api/rsp/mark", "/api/rsp/catchup"];
+    let operator_ok = ["/api/start", "/api/stop", "/api/signal", "/api/keyframe", "/api/caption", "/api/logout", "/api/rsp/mark", "/api/rsp/catchup","/api/rsp/seek","/api/rsp/chat"];
     // weitere Kanäle starten/stoppen darf der Bediener wie den Hauptkanal
     let channel_cmd = path.starts_with("/api/channels/") && (path.ends_with("/start") || path.ends_with("/stop"));
     match role {

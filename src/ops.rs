@@ -197,7 +197,7 @@ pub fn now_ms() -> u64 {
 
 impl Ops {
     pub fn new(data: DataDir) -> Arc<Self> {
-        let settings: Settings = admin::load_json(&data.settings());
+        let settings: Settings = crate::vault::load(&data.settings()).unwrap_or_else(|_|{tracing::error!("Einstellungen nicht lesbar");Default::default()});
         Arc::new(Self {
             uploads: crate::upload::Uploader::new(data.root.clone()),
             data,
@@ -209,7 +209,7 @@ impl Ops {
     }
 
     pub async fn save_settings(&self, s: Settings) -> anyhow::Result<()> {
-        admin::save_json(&self.data.settings(), &s)?;
+        crate::vault::save(&self.data.settings(), &s)?;
         *self.settings.lock().await = s;
         Ok(())
     }
@@ -447,7 +447,7 @@ pub fn load_preset(data: &DataDir, name: &str) -> Option<crate::config::Config> 
     }
     let file = admin::safe_name(name)?;
     let p = data.presets().join(format!("{file}.json"));
-    std::fs::read(p).ok().and_then(|b| serde_json::from_slice(&b).ok())
+    p.is_file().then(||crate::vault::load(&p).ok()).flatten()
 }
 
 pub fn list_presets(data: &DataDir) -> Vec<serde_json::Value> {

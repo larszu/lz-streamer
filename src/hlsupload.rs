@@ -61,6 +61,16 @@ fn plain_name(n: &str) -> bool {
     !n.is_empty() && !n.contains('/') && !n.contains('\\') && !n.contains("..") && !n.contains(':')
 }
 
+pub fn youtube_template(url:&str)->bool {
+    let Some((host,query))=url.trim().split_once("/http_upload_hls?cid=") else {return false};
+    let suffix=match host {
+        "https://a.upload.youtube.com"=>"&copy=0&file=",
+        "https://b.upload.youtube.com"=>"&copy=1&file=",
+        _=>return false,
+    };
+    query.strip_suffix(suffix).is_some_and(|key|!key.is_empty() && key.bytes().all(|c|c.is_ascii_alphanumeric()||b"_-".contains(&c)))
+}
+
 struct Target {
     url: String,
     header: String,
@@ -68,22 +78,50 @@ struct Target {
 
 impl Target {
     fn url_for(&self, name: &str) -> String {
+        if youtube_template(&self.url){return format!("{}{name}",self.url.trim());}
         format!("{}/{name}", self.url.trim_end_matches('/'))
     }
 
     fn curl(&self, args: &[&str], name: &str) -> Result<(), String> {
+        use std::io::Write;
+        use std::process::Stdio;
         let mut c = std::process::Command::new("curl");
         c.args(["-sS", "-f", "--max-time", "15", "--connect-timeout", "5"]).args(args);
-        if !self.header.trim().is_empty() {
-            c.args(["-H", self.header.trim()]);
-        }
-        let o = c.arg(self.url_for(name)).output().map_err(|e| format!("curl: {e}"))?;
-        if o.status.success() { Ok(()) } else { Err(format!("{name}: {}", String::from_utf8_lossy(&o.stderr).trim())) }
+        let url=self.url_for(name);
+        if url.chars().chain(self.header.chars()).any(|c|c.is_control() || c=='"' || c=='\\') {return Err("Ungültige Upload-Adresse oder Kopfzeile".into())}
+        let mut child=c.args(["-A",concat!("Lars Zumpe LZ Streamer/",env!("CARGO_PKG_VERSION")),"--config","-"])
+            .stdin(Stdio::piped()).stderr(Stdio::null()).stdout(Stdio::null()).spawn().map_err(|e|e.to_string())?;
+        let mut input=child.stdin.take().unwrap();
+        writeln!(input,"url = {url:?}").map_err(|e|e.to_string())?;
+        if !self.header.is_empty(){writeln!(input,"header = {:?}",self.header).map_err(|e|e.to_string())?;}
+        drop(input);
+        if child.wait().is_ok_and(|s|s.success()){Ok(())}else{Err(format!("Upload fehlgeschlagen: {name}"))}
     }
 
     /// Hochladen mit bis zu drei Versuchen
-    fn put(&self, dir: &Path, name: &str) -> Result<(), String> {
+    fn put(&self, dir: &Path, name: &str, playlist: Option<&str>) -> Result<(), String> {
         let path = dir.join(name);
+        if youtube_template(&self.url){
+            if !name.bytes().all(|c|c.is_ascii_alphanumeric() || b"._-".contains(&c)) {return Err("Ungültiger HLS-Dateiname".into());}
+            let data=match playlist {
+                Some(text)=>text.as_bytes().to_vec(),
+                None=>std::fs::read(path).map_err(|_|"HLS-Datei fehlt".to_string())?,
+            };
+            let agent:ureq::Agent=ureq::Agent::config_builder().max_redirects(0).timeout_global(Some(Duration::from_secs(12))).http_status_as_error(false).build().into();
+            for attempt in 0..3 {
+                if attempt>0{std::thread::sleep(Duration::from_millis(500<<attempt));}
+                if let Ok(resp)=agent.put(self.url_for(name)).header("Content-Type",content_type(name))
+                    .header("User-Agent",concat!("Lars Zumpe LZ Streamer/",env!("CARGO_PKG_VERSION"))).send(&data[..]){
+                    match resp.status().as_u16(){
+                        200|202=>return Ok(()),
+                        401|403=>return Err("YouTube HLS verweigert Zugriff. Stream-Key prüfen.".into()),
+                        500..=599|429=>continue,
+                        n=>return Err(format!("YouTube HLS HTTP {n}")),
+                    }
+                }
+            }
+            return Err("YouTube HLS nicht erreichbar".into());
+        }
         let file = path.to_string_lossy().to_string();
         let ct = format!("Content-Type: {}", content_type(name));
         let mut err = String::new();
@@ -122,18 +160,21 @@ impl Sync {
             rd.flatten().map(|e| e.file_name().to_string_lossy().to_string()).filter(|n| (n.ends_with(".m3u8") && !n.ends_with(".raw.m3u8")) || n.ends_with(".mpd")).collect();
         // Medien-Playlists vor Master-Playlist und Manifest
         lists.sort_by_key(|n| (n == "index.m3u8" || n.ends_with(".mpd"), n.clone()));
+        let youtube=youtube_template(&self.target.url);
         for list in lists {
+            if youtube && list!="v.m3u8"{continue;}
             let Ok(text) = std::fs::read_to_string(self.dir.join(&list)) else { continue };
             if self.sent.get(&list) == Some(&text) {
                 continue;
             }
             let mut ok = true;
             let names: Vec<String> = if list == "index.m3u8" || list.ends_with(".mpd") { Vec::new() } else { referenced(&text) };
+            if youtube && (names.is_empty() || names.len()>5 || names.iter().any(|name| !plain_name(name) || !name.ends_with(".ts") || !self.dir.join(name).is_file())){continue;}
             for n in &names {
                 if !plain_name(n) || self.done.contains(n) || !self.dir.join(n).is_file() {
                     continue;
                 }
-                match self.target.put(&self.dir, n) {
+                match self.target.put(&self.dir, n, None) {
                     Ok(()) => {
                         self.done.insert(n.clone());
                         status.lock().unwrap().uploaded += 1;
@@ -150,7 +191,7 @@ impl Sync {
             if !ok {
                 continue;
             }
-            match self.target.put(&self.dir, &list) {
+            match self.target.put(&self.dir, &list, Some(&text)) {
                 Ok(()) => {
                     self.sent.insert(list.clone(), text);
                     self.refs.insert(list, names);
@@ -169,7 +210,7 @@ impl Sync {
         let live: HashSet<&String> = self.refs.values().flatten().collect();
         let gone: Vec<String> = self.done.iter().filter(|n| !live.contains(n)).cloned().collect();
         for n in gone {
-            if self.delete {
+            if self.delete && !youtube {
                 self.target.delete(&n);
             }
             self.done.remove(&n);
@@ -180,7 +221,7 @@ impl Sync {
 impl Uploader {
     pub fn start(dir: PathBuf, url: String, header: String, delete: bool) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
-        let status = Arc::new(Mutex::new(UploadStatus { target: url.clone(), ..Default::default() }));
+        let status = Arc::new(Mutex::new(UploadStatus { target: url.split('?').next().unwrap_or("").into(), ..Default::default() }));
         let (s2, st2) = (stop.clone(), status.clone());
         let handle = std::thread::Builder::new()
             .name("hls-upload".into())

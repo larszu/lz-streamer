@@ -135,14 +135,19 @@ impl Models {
             }
         };
         let open = |name: &str| -> Result<Session> {
-            Session::builder(env)
+            let build=|cpu:bool|->Result<Session>{
+            let builder=Session::builder(env)
+                .map_err(|e| anyhow::anyhow!("{e}"))?;
+            let builder=if cpu {builder.with_auto_device(ort::session::builder::AutoDevicePolicy::PreferCPU).map_err(|e|anyhow::anyhow!("{e}"))?}else{builder};
+            builder
+                .with_intra_threads(1)
                 .map_err(|e| anyhow::anyhow!("{e}"))?
                 .with_optimization_level(GraphOptimizationLevel::Level3)
                 .map_err(|e| anyhow::anyhow!("{e}"))?
-                .with_intra_threads(1)
-                .map_err(|e| anyhow::anyhow!("{e}"))?
                 .commit_from_file(dir.join(name))
                 .map_err(|e| anyhow::anyhow!("{name}: {e}"))
+            };
+            build(false).or_else(|_|build(true))
         };
         let head = match std::fs::read(dir.join("a3-kopf.json")) {
             Ok(b) => Some(serde_json::from_slice(&b).context("a3-kopf.json")?),

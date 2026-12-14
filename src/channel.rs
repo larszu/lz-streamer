@@ -21,6 +21,8 @@ use crate::stats::{self, SrtSummary};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct ChannelStatus {
+    #[serde(default)]
+    pub tr101290:Option<crate::tsanalyse::Tr101290>,
     pub role: Role,
     pub input: String,
     pub encoder: Option<String>,
@@ -39,6 +41,8 @@ pub struct ChannelStatus {
     pub input_format: Option<String>,
     pub srt: SrtSummary,
     pub rtmp: Option<String>,
+    #[serde(default)]
+    pub live: Vec<crate::live::Live>,
     #[serde(default)]
     pub rtmp_transport: Vec<(u64, u64)>,
     #[serde(default)]
@@ -73,6 +77,8 @@ pub struct ChannelStatus {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct CaptionStatus {
+    #[serde(default)]
+    pub second_text: Option<String>,
     /// Spracherkennung, falls Quelle „speech“
     pub asr: Option<crate::asr::AsrStatus>,
     /// Übersetzung für die zweite Sprache (CC3)
@@ -212,6 +218,7 @@ fn configure_audio(pipeline: &gst::Pipeline, cfg: &EncoderConfig) {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum ChildMsg {
+    Listen { audio:String,channels:u32 },
     Status(ChannelStatus),
     Event { level: String, text: String },
     /// neuer Untertiteltext (für den Grafik-Renderer)
@@ -222,6 +229,8 @@ pub enum ChildMsg {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "cmd", rename_all = "lowercase")]
 pub enum ChildCmd {
+    Seek { wall_ms:u64 },
+    Listen,
     /// Signalverlust nachstellen (sperrt den Eingang vor dem Umschalter).
     Signal { lost: bool },
     Keyframe,
@@ -241,6 +250,7 @@ pub enum ChildCmd {
 
 #[derive(Default)]
 pub struct Counters {
+    ts:crate::tsanalyse::Sampler,
     pub frames: AtomicU64,
     pub bytes: AtomicU64,
     luma_bits: AtomicU64,
@@ -289,6 +299,7 @@ pub struct Channel {
     prev_standby: Option<bool>,
     prev_connected: bool,
     rtmp: Option<RtmpSender>,
+    backup: Option<RtmpSender>,
     portrait: Option<RtmpSender>,
     stopped: bool,
     recording: Option<String>,
@@ -363,8 +374,29 @@ fn push_caption_at(pipeline: &gst::Pipeline, cc: &CaptionCounter, text: &str, at
     push_caption_to(pipeline, "ccin", cc, text, at_ns)
 }
 
+fn wrap_caption(text:&str)->String {
+    let mut lines=Vec::new();
+    for line in text.lines() {
+        let mut chars:Vec<char>=line.trim().chars().collect();
+        while chars.len()>32 {
+            let at=chars[..=32].iter().rposition(|c|c.is_whitespace()).filter(|&i|i>0).unwrap_or(32);
+            lines.push(chars.drain(..at).collect::<String>());
+            while chars.first().is_some_and(|c|c.is_whitespace()){chars.remove(0);}
+        }
+        if !chars.is_empty(){lines.push(chars.into_iter().collect());}
+    }
+    lines.join("\n")
+}
+
+#[test]
+fn live_caption_wraps() {
+    assert_eq!(wrap_caption("Zeile 1: Guten Abend und willkommen"),"Zeile 1: Guten Abend und\nwillkommen");
+    assert_eq!(wrap_caption(&"ä".repeat(65)).lines().map(|l|l.chars().count()).collect::<Vec<_>>(),[32,32,1]);
+}
+
 fn push_caption_to(pipeline: &gst::Pipeline, appsrc: &str, cc: &CaptionCounter, text: &str, at_ns: Option<u64>) -> bool {
-    let text = text.trim();
+    let wrapped = wrap_caption(text);
+    let text = wrapped.trim();
     if text.is_empty() || cc.muted.load(Ordering::Relaxed) {
         return true;
     }
@@ -557,6 +589,11 @@ fn count_bytes(pad: &gst::Pad, counters: &Arc<Counters>) {
             Some(gst::PadProbeData::BufferList(l)) => l.calculate_size(),
             _ => 0,
         };
+        match &info.data {
+            Some(gst::PadProbeData::Buffer(b))=>c.ts.push(b),
+            Some(gst::PadProbeData::BufferList(l))=>for b in l.iter(){c.ts.push(b)},
+            _=>{}
+        }
         c.bytes.fetch_add(n as u64, Ordering::Relaxed);
         gst::PadProbeReturn::Ok
     });
@@ -959,7 +996,7 @@ impl Channel {
         for (i, enc) in candidates.iter().enumerate() {
             let parts = EncoderParts { input: &input, encoder: enc.factory, aac, image_ok, rtmp, record: record_location.as_deref() };
             let desc = pipeline::encoder_description(cfg, &parts);
-            tracing::debug!("Encoder-Pipeline: {desc}");
+            tracing::debug!("Encoder-Pipeline wird aufgebaut");
             let pipeline = match gst::parse::launch(&desc) {
                 Ok(p) => p.downcast::<gst::Pipeline>().map_err(|_| anyhow!("keine Pipeline"))?,
                 Err(err) => {
@@ -1077,9 +1114,9 @@ impl Channel {
             }
             crate::rsp::attach_spool(&pipeline, &cfg.rsp);
             let audio = cfg.audio.enabled && aac.is_some();
-            let rtmp_sender = rtmp.then(|| RtmpSender::new(&pipeline, cfg.video.codec, if cfg.rtmp.local_test { "" } else { cfg.rtmp.url.trim() }, audio, None));
+            let rtmp_sender = rtmp.then(|| RtmpSender::new(&pipeline, cfg.video.codec, if cfg.rtmp.local_test { "" } else { cfg.rtmp.url.trim() }, audio, None,false));
             let portrait_sender = (rtmp && !cfg.rtmp.local_test && crate::portrait::active(cfg)).then(|| {
-                RtmpSender::new(&pipeline, cfg.video.codec, cfg.rtmp.portrait_url.trim(), audio, Some(crate::portrait::Portrait::new(cfg, enc.factory)))
+                RtmpSender::new(&pipeline, cfg.video.codec, cfg.rtmp.portrait_url.trim(), audio, Some(crate::portrait::Portrait::new(cfg, enc.factory)),false)
             });
 
             let e2 = encoded.clone();
@@ -1142,7 +1179,7 @@ impl Channel {
                     let mut ch = Channel {
                         role: Role::Encoder,
                         second,
-                        pipeline,
+                        pipeline:pipeline.clone(),
                         counters,
                         events,
                         started: Instant::now(),
@@ -1154,6 +1191,7 @@ impl Channel {
                         prev_standby: None,
                         prev_connected: false,
                         rtmp: rtmp_sender,
+                        backup: cfg.rtmp.backup_target().filter(|_|rtmp).map(|url|RtmpSender::new(&pipeline,cfg.video.codec,&url,audio,None,true)),
                         portrait: portrait_sender,
                         stopped: false,
                         recording: None,
@@ -1201,7 +1239,8 @@ impl Channel {
                                 .collect(),
                         )),
                     };
-                    for r in ch.rtmp.iter_mut().chain(ch.portrait.iter_mut()) {
+                    for r in ch.rtmp.iter_mut().chain(ch.portrait.iter_mut()).chain(ch.backup.iter_mut()) {
+                        r.mode=cfg.rtmp.latency;
                         r.start(&ch.events);
                     }
                     return Ok(ch);
@@ -1234,7 +1273,7 @@ impl Channel {
             event(&events, "warn", "RTMP-Ausgang nur beim Neukodieren – beim Durchreichen bleibt er aus.");
         }
         let desc = pipeline::passthrough_description(cfg, kind, uri);
-        tracing::debug!("Gateway-Pipeline: {desc}");
+        tracing::debug!("Gateway-Pipeline wird aufgebaut");
         let pipeline = gst::parse::launch(&desc)
             .context("Gateway-Pipeline nicht baubar")?
             .downcast::<gst::Pipeline>()
@@ -1278,6 +1317,7 @@ impl Channel {
             prev_standby: None,
             prev_connected: false,
             rtmp: None,
+            backup:None,
             portrait: None,
             stopped: false,
             recording: None,
@@ -1540,6 +1580,7 @@ impl Channel {
             prev_standby: None,
             prev_connected: false,
             rtmp: None,
+            backup:None,
             portrait: None,
             stopped: false,
             recording: None,
@@ -1626,6 +1667,8 @@ impl Channel {
 
     pub fn command(&mut self, cmd: &ChildCmd) {
         match cmd {
+            ChildCmd::Seek{wall_ms}=>if let Some(p)=&self.pull{p.ctl.seek.store(*wall_ms,Ordering::Relaxed);},
+            ChildCmd::Listen=>{},
             ChildCmd::Signal { lost } => {
                 for v in ["sigv", "siga"] {
                     if let Some(el) = self.pipeline.by_name(v) {
@@ -1748,7 +1791,7 @@ impl Channel {
         if let Some(u) = self.uploader.as_mut() {
             u.stop();
         }
-        for r in self.rtmp.iter_mut().chain(self.portrait.iter_mut()) {
+        for r in self.rtmp.iter_mut().chain(self.portrait.iter_mut()).chain(self.backup.iter_mut()) {
             r.stop();
         }
         if let Some(a) = self.asr.as_mut() {
@@ -1845,7 +1888,7 @@ impl Channel {
             }
         }
 
-        for r in self.rtmp.iter_mut().chain(self.portrait.iter_mut()) {
+        for r in self.rtmp.iter_mut().chain(self.portrait.iter_mut()).chain(self.backup.iter_mut()) {
             r.poll(&self.events);
         }
         // Untertitel: neuen Text melden (Renderer) und Rückfall-Einblendung steuern
@@ -1969,6 +2012,7 @@ impl Channel {
             _ => "unknown",
         };
         let status = ChannelStatus {
+            tr101290:self.counters.ts.latest(),
             role: self.role,
             input: self.input.clone(),
             encoder: self.encoder.map(|e| e.factory.to_string()),
@@ -1988,7 +2032,8 @@ impl Channel {
                 let crop = r.pipeline.as_ref()?.by_name("reframe")?;
                 Some(100.0 * f64::from(crop.property::<i32>("left")) / f64::from(r.portrait.as_ref()?.width))
             }),
-            rtmp_transport: self.rtmp.iter().chain(self.portrait.iter())
+            live: self.rtmp.iter_mut().chain(self.portrait.iter_mut()).chain(self.backup.iter_mut()).map(RtmpSender::diagnostics).collect(),
+            rtmp_transport: self.rtmp.iter().chain(self.portrait.iter()).chain(self.backup.iter())
                 .map(|r| (r.last_bytes, r.acked)).collect(),
             rtmp: self.rtmp.as_ref().map(|r| match &self.portrait {
                 Some(p) => format!("16:9 {} · 9:16 {}", r.state, p.state),
@@ -2044,6 +2089,7 @@ impl Channel {
                 text_fallback,
             }),
             captions: CaptionStatus {
+                second_text:self.second.as_ref().and_then(|s|s.cc.text.lock().unwrap().clone()),
                 asr: self.asr.as_ref().map(|a| a.status()),
                 translation: self.second.as_ref().and_then(|s| s.asr.as_ref()).map(|a| a.status()),
                 frames: self.cc.frames.load(Ordering::Relaxed),
@@ -2055,8 +2101,9 @@ impl Channel {
             uptime_s: self.started.elapsed().as_secs_f64().round(),
             playout: self.pull.as_ref().map(|p| {
                 // je einmal sperren (std-Mutex ist nicht wiedereintrittsfähig)
-                let feed = p.feed.lock().unwrap().clone();
+                let mut feed = p.feed.lock().unwrap().clone();
                 let fetch = p.fetch.lock().unwrap().clone();
+                feed.cues=fetch.cues.clone();
                 crate::rsp::PlayoutStatus {
                     destinations: vec![crate::rsp::DestStatus {
                         name: "Empfangsstelle".into(),
@@ -2119,6 +2166,7 @@ struct RtmpTaps {
     v: Option<gst_app::AppSrc>,
     a: Option<gst_app::AppSrc>,
     need_key: bool,
+    congestion:bool,
 }
 
 /// Zeitstempel eines Abgriffs auf Laufzeit umrechnen. Encoder legen ihr
@@ -2136,6 +2184,12 @@ fn to_running_time(buf: &mut gst::BufferRef, seg: &gst::FormattedSegment<gst::Cl
 /// RTMP läuft als eigene kleine Pipeline. Bricht sie ab, versucht sie es
 /// nach einer Pause erneut – SRT läuft davon unberührt weiter.
 struct RtmpSender {
+    timing: Arc<Mutex<crate::live::Timing>>,
+    backup:bool,
+    mode: crate::config::LatencyMode,
+    rate_sample: (Instant,u64),
+    failures: u32,
+    connected_at: Instant,
     codec: Codec,
     acked: u64,
     progress: Instant,
@@ -2152,11 +2206,14 @@ struct RtmpSender {
 }
 
 impl RtmpSender {
-    fn new(main: &gst::Pipeline, codec: Codec, url: &str, audio: bool, portrait: Option<crate::portrait::Portrait>) -> Self {
+    fn new(main: &gst::Pipeline, codec: Codec, url: &str, audio: bool, portrait: Option<crate::portrait::Portrait>,backup:bool) -> Self {
         let taps: Arc<Mutex<RtmpTaps>> = Arc::default();
-        let names = if portrait.is_some() { ("portrait_v", "portrait_a") } else { ("rtmp_v", "rtmp_a") };
+        let timing = Arc::new(Mutex::new(crate::live::Timing::default()));
+        if portrait.is_none() {crate::live::attach(main,&timing);}
+        let names = if backup {("backup_v","backup_a")}else if portrait.is_some() { ("portrait_v", "portrait_a") } else { ("rtmp_v", "rtmp_a") };
         for (name, is_video) in [(names.0, true), (names.1, false)] {
             let Some(sink) = main.by_name(name).and_then(|s| s.downcast::<gst_app::AppSink>().ok()) else { continue };
+            let meter=timing.clone();
             let t = taps.clone();
             sink.set_callbacks(
                 gst_app::AppSinkCallbacks::builder()
@@ -2167,11 +2224,24 @@ impl RtmpSender {
                         if let Some(seg) = sample.segment().and_then(|s| s.downcast_ref::<gst::ClockTime>().cloned()) {
                             to_running_time(buf.make_mut(), &seg);
                         }
+                        let mut timing = meter.lock().unwrap();
+                        let limit = timing.live.limit_ms;
+                        if let Some(pts)=buf.pts() {
+                            if is_video {
+                                let age=s.current_running_time().and_then(|now|now.checked_sub(pts)).map(|d|d.mseconds());
+                                timing.video(pts.mseconds(),Instant::now(),age);
+                            } else { timing.audio(pts.mseconds()); }
+                        }
+                        let saturated=limit>0 && taps.v.iter().chain(taps.a.iter()).any(|s|s.property::<u64>("current-level-time")>=limit*1_000_000);
+                        if saturated {taps.need_key=true;taps.congestion=true;}
+                        if is_video && (saturated || (taps.need_key && buf.flags().contains(gst::BufferFlags::DELTA_UNIT))) {
+                            if taps.congestion {timing.live.dropped+=1;}
+                            return Ok(gst::FlowSuccess::Ok);
+                        }
+                        drop(timing);
                         if is_video {
-                            if taps.need_key && buf.flags().contains(gst::BufferFlags::DELTA_UNIT) {
-                                return Ok(gst::FlowSuccess::Ok);
-                            }
                             taps.need_key = false;
+                            taps.congestion=false;
                         } else if taps.need_key {
                             return Ok(gst::FlowSuccess::Ok);
                         }
@@ -2189,6 +2259,7 @@ impl RtmpSender {
             );
         }
         RtmpSender {
+            backup, timing, mode: Default::default(), failures:0, connected_at:Instant::now(),rate_sample:(Instant::now(),0),
             codec, acked: 0, progress: Instant::now(),
             portrait,
             url: url.to_string(),
@@ -2212,6 +2283,22 @@ impl RtmpSender {
         self.start_pipeline(events, &self.description());
     }
 
+    fn diagnostics(&mut self) -> crate::live::Live {
+        let taps=self.taps.lock().unwrap();
+        let queued=taps.v.iter().chain(taps.a.iter()).map(|s|s.property::<u64>("current-level-time")/1_000_000).max().unwrap_or(0);
+        let queued=queued+self.pipeline.as_ref().and_then(|p|p.by_name("flvsrc")).map(|s|s.property::<u64>("current-level-time")/1_000_000).unwrap_or(0);
+        let mut t=self.timing.lock().unwrap();
+        t.adapt(self.mode,queued);
+        t.live.state=self.state.clone();
+        t.live.target=if self.backup {"Backup"}else if self.portrait.is_some() {"9:16"}else{"16:9"}.into();
+        let dt=self.rate_sample.0.elapsed().as_secs_f64();
+        if dt>=0.5 {
+            t.live.kbps=(!self.url.is_empty() && self.pipeline.is_some()).then(||(self.last_bytes.saturating_sub(self.rate_sample.1) as f64*0.008/dt) as u64);
+            self.rate_sample=(Instant::now(),self.last_bytes);
+        }
+        t.live.clone()
+    }
+
     fn start_pipeline(&mut self, events: &Events, desc: &str) {
         let p = match gst::parse::launch(desc).map(|e| e.downcast::<gst::Pipeline>()) {
             Ok(Ok(p)) => p,
@@ -2220,6 +2307,21 @@ impl RtmpSender {
                 return;
             }
         };
+        if self.backup {
+            if let Some((_, key)) = self.url.split_once("/live2?backup=1/") {
+                if let Some(sink) = p.by_name("rtmpout").filter(|s| s.has_property("application") && s.has_property("stream")) {
+                    sink.set_property("application", "live2?backup=1");
+                    sink.set_property("stream", key);
+                }
+            }
+        }
+        if let Some(sink)=p.by_name("rtmpout").filter(|s|s.has_property("flash-version")){
+            sink.set_property("flash-version",concat!("Lars Zumpe LZ Streamer/",env!("CARGO_PKG_VERSION")));
+        }
+        let (mux,min,max)=self.mode.limits_ms();
+        self.timing.lock().unwrap().live.limit_ms=min;
+        if let Some(fm)=p.by_name("fm"){fm.set_property("latency",mux*1_000_000);}
+        if let Some(src)=p.by_name("flvsrc"){src.set_property("max-time",max*1_000_000);}
         if self.codec == Codec::Av1 { crate::av1flv::attach(&p, self.audio); }
         if let Some(portrait) = &self.portrait {
             if let Some(enc) = p.by_name("vertical") {
@@ -2246,6 +2348,7 @@ impl RtmpSender {
         let get = |n: &str| p.by_name(n).and_then(|e| e.downcast::<gst_app::AppSrc>().ok());
         let (v, a) = (get("v"), get("a"));
         for src in v.iter().chain(a.iter()) {
+            src.set_property("max-time",max*1_000_000);
             if self.portrait.is_some() && v.as_ref() == Some(src) {
                 src.set_property("max-buffers", 2u64);
                 src.set_max_bytes(0);
@@ -2261,11 +2364,14 @@ impl RtmpSender {
             t.v = v;
             t.a = a;
             t.need_key = true;
+            t.congestion=false;
         }
         if p.set_state(gst::State::Playing).is_err() {
             self.fail(events, "RTMP startet nicht".into());
             return;
         }
+        self.connected_at=Instant::now();
+        self.rate_sample=(Instant::now(),0);
         self.pipeline = Some(p);
         self.last_bytes = 0;
         self.acked = 0;
@@ -2276,7 +2382,7 @@ impl RtmpSender {
     }
 
     fn label(&self) -> &'static str {
-        if self.url.is_empty() { "Lokaler Test" } else if self.portrait.is_some() { "RTMP 9:16" } else { "RTMP" }
+        if self.backup {"RTMP Backup"}else if self.url.is_empty() { "Lokaler Test" } else if self.portrait.is_some() { "RTMP 9:16" } else { "RTMP" }
     }
 
     fn fail(&mut self, events: &Events, why: String) {
@@ -2288,9 +2394,12 @@ impl RtmpSender {
         if let Some(p) = self.pipeline.take() {
             let _ = p.set_state(gst::State::Null);
         }
-        self.retry_at = Some(Instant::now() + Duration::from_secs(5));
-        self.state = format!("Fehler, neuer Versuch in 5 s: {why}");
-        event(events, "warn", format!("{}: {why} – neuer Versuch in 5 s", self.label()));
+        let delay=(2u64 << self.failures.min(4)).min(30);
+        self.failures=self.failures.saturating_add(1);
+        self.timing.lock().unwrap().live.retries+=1;
+        self.retry_at = Some(Instant::now() + Duration::from_secs(delay));
+        self.state = format!("Fehler, neuer Versuch in {delay} s: {why}");
+        event(events, "warn", format!("{}: {why} – neuer Versuch in {delay} s", self.label()));
     }
 
     fn poll(&mut self, events: &Events) {
@@ -2325,7 +2434,7 @@ impl RtmpSender {
                         stats.get::<u64>("out-bytes-total").ok()
                     }).unwrap_or_default()
             };
-            if b > self.last_bytes { self.progress = Instant::now(); }
+            if b > self.last_bytes { self.progress = Instant::now(); if self.connected_at.elapsed().as_secs()>=30 {self.failures=0;} }
             if !local && self.progress.elapsed() > Duration::from_secs(15) {
                 self.fail(events, "Keine Datenübertragung seit 15 Sekunden".into());
                 return;
@@ -2376,6 +2485,7 @@ pub fn run_child(cfg: Config, opts: ChannelOptions) -> i32 {
             return 2;
         }
     };
+    let demand=crate::listen::attach(&ch.pipeline,cfg.encoder.audio.input_channels,cfg.encoder.audio.listen);
     let (tx, rx) = std::sync::mpsc::channel::<Option<ChildCmd>>();
     std::thread::spawn(move || {
         use std::io::BufRead;
@@ -2394,6 +2504,7 @@ pub fn run_child(cfg: Config, opts: ChannelOptions) -> i32 {
                     ch.stop();
                     return 0;
                 }
+                Some(ChildCmd::Listen)=>demand.store(48000*4*3*cfg.encoder.audio.input_channels as u64,Ordering::Relaxed),
                 Some(c) => ch.command(&c),
             }
         }
@@ -2478,8 +2589,8 @@ mod tests {
         cfg.video.fps = 25;
         cfg.rtmp.follow_motion = true;
         let mut outputs = [
-            RtmpSender::new(&main, Codec::H264, "", true, None),
-            RtmpSender::new(&main, Codec::H264, "", true, Some(crate::portrait::Portrait::new(&cfg, "x264enc"))),
+            RtmpSender::new(&main, Codec::H264, "", true, None,false),
+            RtmpSender::new(&main, Codec::H264, "", true, Some(crate::portrait::Portrait::new(&cfg, "x264enc")),false),
         ];
         main.set_state(gst::State::Playing).unwrap();
         let events = Events::default();

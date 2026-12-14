@@ -25,6 +25,7 @@
     <button type="button" data-role="decoder" aria-pressed="false">Empfangen</button>
     <button type="button" data-role="relay" aria-pressed="false" title="Nimmt gesicherte Übertragungen an, verzögert sie und verteilt sie an Ziele und den Web-Player">Empfangsstelle</button>
   </div>
+  <select id="language" aria-label="Sprache / Language"><option value="de">DE</option><option value="en">EN</option></select>
   <div class="themes" role="group" aria-label="Darstellung">
     <button type="button" data-t="auto" aria-label="Wie System" title="Wie System"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg></button>
     <button type="button" data-t="light" aria-label="Hell" title="Hell"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg></button>
@@ -107,6 +108,20 @@
           <span class="chip" id="chip-peer" hidden></span>
         </div>
         <p class="stage-sub" id="stage-sub">Eingang wird gesucht …</p>
+        <details id="listen-panel" hidden><summary>Eingang abhören</summary>
+          <div class="form"><button class="btn" type="button" id="listen-toggle">Abhören starten</button>
+          <div class="control-grid"><label>Solo<select class="input" id="listen-solo"></select></label>
+          <label>Ausgabe<select class="input" id="listen-route"><option value="0">Beide</option><option value="-1">Links</option><option value="1">Rechts</option></select></label></div>
+          <label>Lautstärke <input type="range" min="0" max="1" step=".01" value=".25" id="listen-level"></label>
+          <select class="input" aria-label="Ausgabegerät" hidden id="listen-output"></select><div id="listen-meters" class="control-grid"></div></div>
+        </details>
+        <details id="site-chat" hidden><summary>Regie und Standorte</summary>
+          <ol id="site-log"></ol><form class="inline" id="site-send"><input class="input" type="text" maxlength="300" required aria-label="Nachricht an alle gekoppelten Standorte"><button class="btn" type="submit">An alle senden</button></form>
+        </details>
+        <details id="caption-link"><summary>Untertitel auf dem Handy oder Bühnenmonitor</summary>
+          <a class="btn" href="/captions" target="_blank" rel="noopener">Untertitel öffnen</a>
+          <p class="hint" id="qr-help"></p><canvas id="caption-qr" style="max-width:100%" hidden></canvas>
+        </details>
         <form class="caption-send" id="caption-send" hidden>
           <input class="input" id="caption-text" placeholder="Untertitel senden …" autocomplete="off">
           <button class="btn btn--soft" type="submit">Senden</button>
@@ -173,6 +188,33 @@
           </div>
         </div>
       </template>
+      <details id="yt-account" hidden>
+        <summary>YouTube-Konto und Events</summary>
+        <div class="form">
+          <p id="yt-account-status" class="hint" role="status"></p>
+          <div class="actions"><button type="button" class="btn" data-yt="login">Konto verbinden / wechseln</button>
+            <button type="button" class="btn" data-yt="unlink">Trennen</button>
+            <a href="https://studio.youtube.com/" target="_blank" rel="noopener">YouTube Studio</a></div>
+          <div id="yt-connected" class="form" hidden>
+            <label class="field"><span>Event</span><select class="input" id="yt-events"></select></label>
+            <div class="actions"><a id="yt-watch" target="_blank" rel="noopener" hidden>Auf YouTube ansehen</a><button type="button" class="btn" data-yt="refresh">Aktualisieren</button></div>
+            <p class="signal-plan" id="yt-health" role="status"></p>
+            <div class="actions"><button class="btn" data-yt="testing">Testen</button><button class="btn" data-yt="live">Live schalten</button><button class="btn" data-yt="complete">Event beenden</button></div>
+            <details><summary>Event planen oder ändern</summary><div class="form">
+              <label class="field">Titel<input class="input" id="yt-title" maxlength="100"></label>
+              <label class="field">Beschreibung<textarea class="input" id="yt-description"></textarea></label>
+              <label class="field">Beginn vor Ort<input class="input" type="datetime-local" id="yt-time"></label>
+              <label class="field">Sichtbarkeit<select class="input" id="yt-privacy"><option value="private">Privat</option><option value="unlisted">Nicht gelistet</option><option value="public">Öffentlich</option></select></label>
+              <label class="field">Speziell für Kinder?<select class="input" id="yt-kids"><option value="">Bitte wählen</option><option value="no">Nein</option><option value="yes">Ja</option></select></label>
+              <div class="actions"><button class="btn" data-yt="create">Neu anlegen</button><button class="btn" data-yt="update">Ändern</button><button class="btn" data-yt="delete">Löschen</button></div>
+            </div></details>
+            <label class="field"><span>Stream-Key aus dem Konto</span><select class="input" id="yt-streams"></select></label>
+            <div class="actions"><button class="btn" data-yt="newStream">Key erstellen</button><button class="btn" data-yt="use">Übernehmen</button><button class="btn" data-yt="bind">Mit Event verbinden</button></div>
+            <details id="yt-chat"><summary>Livechat</summary><ol id="yt-messages"></ol></details>
+            <button class="btn" data-yt="csv">Zuschauer und Likes als CSV</button>
+          </div>
+        </div>
+      </details>
       <form id="yt-form" autocomplete="off">
         <fieldset class="form" id="yt-fields">
           <label class="field"><span>Preset</span>
@@ -200,8 +242,16 @@
                 <option value="av1">AV1</option>
               </select></label>
           </div>
+          <label class="field"><span>Lokale Latenz</span>
+            <select id="live-mode" class="input" aria-describedby="latency-help">
+              <option value="realtime">Echtzeit · Gespräche</option>
+              <option value="balanced" selected>Ausgewogen · Veranstaltungen</option>
+              <option value="broadcast">Broadcast · mehr Pufferreserve</option>
+            </select></label>
+          <p class="hint" id="latency-help"></p>
           <p class="hint" id="codec-note"></p>
           <div class="yt-portrait">
+            <label class="switch"><input type="checkbox" id="yt-backup"> 16:9 zusätzlich an YouTube-Backup senden</label>
             <label class="switch"><input type="checkbox" id="yt-dual"> Auch im Hochformat senden</label>
             <div class="form" id="yt-portrait-options" hidden>
               <div data-key-field="yt-key2" data-label="Zweiter Key für 9:16"></div>
@@ -223,6 +273,9 @@
           <div class="signal-plan"><strong id="yt-summary"></strong><p id="yt-budget" class="hint" aria-live="polite"></p></div>
         </fieldset>
         <p id="rate-warning" class="banner" role="status" hidden></p>
+        <details id="live-metrics" hidden><summary>Signal und Latenz</summary><div id="live-values"></div>
+        <p class="hint">Lokale Werte bis zur Übergabe an den Sender. Tonabstand vergleicht die jüngsten Paketzeitstempel. Zuschauerlatenz und Lippensynchronität im Player prüfen.</p></details>
+        <p id="live-health" class="banner" role="status" hidden></p>
         <p id="transport" class="signal-plan" hidden></p>
         <p id="yt-error" class="banner" role="alert" hidden></p>
         <div class="action-dock"><button type="submit" class="btn btn--primary" id="yt-start" disabled>Stream starten</button></div>
@@ -231,7 +284,7 @@
     </section>
     <!-- Encoder -->
     <section class="card appear" style="--i:3" id="enc-form" aria-labelledby="enc-title">
-      <h2 id="enc-title">Ausgabe</h2>
+      <h2 id="enc-title">Ausgabe</h2><p id="live-lock" class="banner" hidden>YouTube läuft. Für Änderungen am Encoder zuerst stoppen.</p>
       <div class="form">
         <p class="group-title">Ziel (SRT)</p>
         <label class="switch" data-show-mode="encoder.rtmp.enabled=true"><input type="checkbox" data-path="encoder.rtmp.skip_srt"> Hauptausgang SRT bei RTMP abschalten</label>
@@ -305,12 +358,14 @@
             <p class="group-title">Tonspuren</p>
             <label class="field"><span>Kanäle am Eingang</span>
               <select class="input" data-path="encoder.audio.input_channels" data-num><option value="2">2</option><option value="8">8</option><option value="16">16 (SDI eingebettet)</option></select></label>
+            <label class="switch"><input type="checkbox" data-path="encoder.audio.listen">Browser-Abhören freigeben (alle Eingänge, auch für Zuschauer der Oberfläche)</label>
             <div class="list-edit" id="tracks"></div>
             <button type="button" class="btn btn--soft" id="add-track">Tonspur hinzufügen</button>
             <button type="button" class="btn btn--soft" id="add-clear-speech">Klare-Sprache-Spur hinzufügen</button>
             <div class="plugin-row"><button type="button" class="btn btn--soft" id="plugin-scan">Plugins neu suchen</button><p class="hint" id="plugin-hint"></p></div>
             <p class="hint">Kanäle 1-basiert. Mono mischt alle genannten Kanäle, Stereo nimmt sie paarweise (L,R,L,R). Sprache als ISO-Code (deu, eng, fra …).</p>
             <p class="group-title">Weitere Ausgänge</p>
+            <p class="hint" id="ts-check" hidden></p>
             <div class="list-edit" id="outputs"></div>
             <button type="button" class="btn btn--soft" id="add-output">Ausgang hinzufügen</button>
             <p class="group-title">HLS (Web-Wiedergabe)</p>
@@ -318,6 +373,7 @@
             <div class="row2">
               <label class="field"><span>Segmentdauer (s)</span><input class="input" data-path="encoder.hls.segment_s" data-num inputmode="numeric"></label>
               <label class="field"><span>Segmente in der Playlist</span><input class="input" data-path="encoder.hls.playlist_length" data-num inputmode="numeric"></label>
+              <p class="hint">YouTube HLS über vollständige HTTPS-Adresse mit file= am Ende. MPEG-TS, ABR aus, AAC, GOP und Segment je 2 s, 3 bis 5 Segmente.</p>
               <label class="field"><span>Segmentformat</span><select class="input" data-path="encoder.hls.format"><option value="ts">MPEG-TS (Chrome, Safari, hls.js)</option><option value="cmaf">CMAF/fMP4</option></select></label>
             </div>
             <label class="switch"><input type="checkbox" data-path="encoder.hls.abr"> ABR-Leiter: weitere Bildstufen mit eigenem Encoder</label>
@@ -477,6 +533,9 @@
             <label class="field"><span>Ausgabe zur Aufnahmezeit plus (s)</span><input class="input" data-path="decoder.relay.delay_s" data-num inputmode="numeric"></label>
             <label class="field"><span>Sendung (leer = jeweils die neueste)</span><input class="input" data-path="decoder.relay.session" placeholder="z. B. für zeitversetzte Wiedergabe"></label>
           </div>
+          <div class="actions"><button type="button" class="btn" id="seek-minus">−5 s</button><button type="button" class="btn" id="seek-plus">+5 s</button><button type="button" class="btn" id="seek-live">Sollzeit</button></div>
+          <p class="hint">Sprünge erfolgen an Segmentgrenzen im lokalen Puffer.</p>
+          <div class="form" id="site-cues"></div>
           <p class="hint" id="dec-rsp-status">Alle Standorte mit derselben Verzögerung zeigen dasselbe Bild zur selben Zeit (Rechneruhr per NTP). Bricht die Verbindung kurz ab, läuft das Bild aus dem lokalen Puffer weiter.</p>
         </div>
         <div class="form" data-show-mode="decoder.source=srt">
@@ -505,7 +564,7 @@
         </div>
         <p class="hint" id="dec-tracks"></p>
         <div class="row2">
-          <label class="switch"><input type="checkbox" data-path="decoder.show_captions"> Untertitel ins Bild einblenden</label>
+          <label class="switch"><input type="checkbox" data-path="decoder.show_captions"> Untertitel ins Bild einblenden (Fenster oder SDI)</label>
           <label class="field"><span>Untertitel-Kanal</span><select class="input" data-path="decoder.caption_channel" data-num><option value="1">CC1 (erste Sprache)</option><option value="3">CC3 (zweite Sprache)</option></select></label>
           <label class="field"><span>CC in VANC-Zeile (DeckLink, 0 = aus)</span><input class="input" data-path="decoder.cc_line" data-num inputmode="numeric"></label>
         </div>
@@ -675,7 +734,7 @@
         <a class="btn btn--soft" href="/api/config/export" download>Kanal exportieren</a>
         <label class="btn btn--soft">Kanal importieren<input type="file" accept="application/json,.json" id="cfg-import" hidden></label>
       </div>
-      <p class="hint" id="cfg-import-hint">Der Export enthält Passwörter und Stream-Schlüssel, das Diagnose-Paket nicht.</p>
+      <p class="hint" id="cfg-import-hint">Zugangsdaten nach dem Import erneut eintragen.</p>
     </section>
     <section class="card" aria-labelledby="tls-title">
       <h2 id="tls-title">HTTPS <small id="tls-state"></small></h2>
@@ -715,6 +774,7 @@
 </dialog>
 
 <output class="toast" id="toast" role="status" aria-live="polite"></output>
+<script src="/vendor/qr.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

@@ -45,7 +45,7 @@ fn status(ch: &mut Channel) -> (ChannelStatus, Vec<String>) {
             ChildMsg::Status(s) => st = Some(s),
             ChildMsg::Event { text, .. } => ev.push(text),
             ChildMsg::Fatal { text } => panic!("Kanal gescheitert: {text}"),
-            ChildMsg::Caption { .. } => {}
+            ChildMsg::Listen {..} | ChildMsg::Caption { .. } => {}
         }
     }
     (st.unwrap(), ev)

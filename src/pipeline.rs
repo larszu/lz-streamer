@@ -97,11 +97,11 @@ fn colorimetry(cfg: &EncoderConfig) -> &'static str {
 fn raw_caps(cfg: &EncoderConfig) -> String {
     let v = &cfg.video;
     format!(
-        "video/x-raw,format={},width={},height={},framerate={}/1,pixel-aspect-ratio=1/1,interlace-mode=progressive{}",
+        "video/x-raw,format={},width={},height={},framerate={},pixel-aspect-ratio=1/1,interlace-mode=progressive{}",
         raw_format(cfg),
         v.width,
         v.height,
-        v.fps,
+        v.rate(),
         colorimetry(cfg)
     )
 }
@@ -146,7 +146,7 @@ pub fn primary_video(cfg: &EncoderConfig, input: &ResolvedInput) -> String {
     match input {
         ResolvedInput::Test => {
             let (w, h) = test_source_size(cfg);
-            let src_caps = format!("video/x-raw,format={},width={w},height={h},framerate={}/1,pixel-aspect-ratio=1/1", raw_format(cfg), cfg.video.fps);
+            let src_caps = format!("video/x-raw,format={},width={w},height={h},framerate={},pixel-aspect-ratio=1/1", raw_format(cfg), cfg.video.rate());
             let scale = if (w, h) == (cfg.video.width, cfg.video.height) && crop.is_empty() {
                 String::new()
             } else {
@@ -252,11 +252,11 @@ pub fn standby_video(cfg: &EncoderConfig, image_ok: bool) -> String {
         (StandbyPattern::Image, true) => format!(
             "filesrc location={} ! decodebin ! videoconvert ! videoscale add-borders=true \
              ! video/x-raw,width={},height={},pixel-aspect-ratio=1/1 ! imagefreeze is-live=true \
-             ! video/x-raw,framerate={}/1 ! videoconvert ! {caps}",
+             ! video/x-raw,framerate={} ! videoconvert ! {caps}",
             quote(&s.image_path),
             cfg.video.width,
             cfg.video.height,
-            cfg.video.fps
+            cfg.video.rate()
         ),
         (StandbyPattern::Black, _) => format!("videotestsrc is-live=true pattern=black ! {caps}{text}"),
         _ => format!("videotestsrc is-live=true pattern=smpte ! {caps}{text}"),
@@ -327,6 +327,48 @@ pub struct EncoderParts<'a> {
 }
 
 pub fn output_error(cfg: &EncoderConfig) -> Option<&'static str> {
+    if cfg.hls.enabled && cfg.hls.upload_url.contains("upload.youtube.com") {
+        let h=&cfg.hls;
+        if !h.youtube() { return Some("YouTube HLS benötigt die vollständige HTTPS-Adresse mit cid, copy und file=."); }
+        if h.abr || h.format!=crate::hls::SegmentFormat::Ts || !(1..=4).contains(&h.segment_s) || h.playlist_length>5 ||
+            !cfg.audio.enabled || cfg.video.codec==Codec::Av1 || cfg.video.gop_ms==0 || h.segment_s*1000%cfg.video.gop_ms!=0 {
+            return Some("YouTube HLS benötigt TS, AAC, H.264 oder HEVC, keine ABR-Leiter, 1–4 s pro Segment, passende GOP und höchstens 5 Segmente.");
+        }
+    }
+    if cfg.rtmp.enabled && !cfg.rtmp.local_test && cfg.rtmp.backup && cfg.rtmp.backup_target().is_none() {
+        return Some("Backup benötigt die primäre YouTube-RTMPS-Adresse und einen gültigen Key.");
+    }
+    if cfg.rtmp.youtube() && std::iter::once(&cfg.rtmp.url).chain(cfg.rtmp.portrait.then_some(&cfg.rtmp.portrait_url)).any(|url| {
+        let path = url.trim().trim_end_matches('/');
+        path.ends_with("/live2")
+    }) {
+        return Some("YouTube Stream-Key fehlt.");
+    }
+    if cfg.rtmp.youtube() || cfg.hls.youtube() {
+        use crate::config::{Transfer, Chroma};
+        let v = &cfg.video;
+        if v.fps > 60 || v.fps == 0 || v.interlaced || v.gop_ms > 4000 || v.gop_ms == 0 || v.bframes > 2 {
+            return Some("YouTube benötigt progressives Video bis 60 fps. GOP auf 2 Sekunden und B-Frames auf 0 setzen.");
+        }
+        if !cfg.audio.enabled || cfg.input.net.mode == crate::config::NetMode::Passthrough {
+            return Some("Für YouTube Ton aktivieren und Transkodierung wählen.");
+        }
+        if v.chroma == Chroma::C422_10 || (v.transfer != Transfer::Sdr && (v.codec != Codec::H265 || v.chroma != Chroma::C420_10)) {
+            return Some("Für YouTube HDR HEVC mit 4:2:0 und 10 Bit wählen. Für SDR 4:2:0 wählen.");
+        }
+        let (w,h) = (v.width.max(v.height),v.width.min(v.height));
+        if w > 3840 || h > 2160 || w%2!=0 || h%2!=0 { return Some("YouTube benötigt gerade Bildmaße bis 3840 × 2160."); }
+        let fast = v.fps > 30;
+        let (avc, enhanced) = match h {
+            2160.. if fast => (14000,10000), 2160.. => (11000,8000),
+            1440.. if fast => (8000,6000), 1440.. => (7000,6000),
+            1080.. if fast => (6000,4000), 1080.. => (5000,4000),
+            720.. => (3000,2000), _ => (400,300)
+        };
+        if v.bitrate_kbps < (if v.codec==Codec::H264 { avc } else { enhanced }) {
+            return Some("Bitrate zu niedrig für YouTube. Schnellstart verwenden oder Auflösung reduzieren.");
+        }
+    }
     let v = &cfg.video;
     if v.codec == Codec::Av1 && (v.transfer != crate::config::Transfer::Sdr || v.bframes != 0 ||
         v.fps == 0 || v.fps > 60 || v.gop_ms > 4000 || !v.extra.trim().is_empty() ||
@@ -413,6 +455,9 @@ pub fn encoder_description(cfg: &EncoderConfig, parts: &EncoderParts) -> String 
         );
     }
     let rtmp_sink = "appsink name=rtmp_v sync=false async=false emit-signals=false max-buffers=120 drop=true";
+    let rtmp_sink=if cfg.rtmp.backup_target().is_some() {
+        format!("tee name=redundant  redundant. ! queue leaky=downstream ! {rtmp_sink}  redundant. ! queue leaky=downstream ! appsink name=backup_v sync=false async=false max-buffers=60 drop=true")
+    }else{rtmp_sink.to_string()};
     if burn == BurnTarget::Rtmp {
         // zweiter Encoder nur für RTMP mit eingebrannter Grafik
         d.push(format!(
@@ -488,6 +533,9 @@ pub fn encoder_description(cfg: &EncoderConfig, parts: &EncoderParts) -> String 
                 ));
             }
             if parts.rtmp && i == 0 {
+                if cfg.rtmp.backup_target().is_some(){
+                    d.push("ae0. ! queue leaky=downstream ! appsink name=backup_a sync=false async=false max-buffers=100 drop=true".into());
+                }
                 if crate::portrait::active(cfg) {
                     d.push("ae0. ! queue leaky=downstream ! appsink name=portrait_a sync=false async=false max-buffers=200 drop=true".into());
                 }
@@ -594,15 +642,16 @@ pub fn ts_outputs(cfg: &EncoderConfig) -> Vec<String> {
     ) }];
     for (j, o) in cfg.outputs.iter().enumerate().filter(|(_, o)| o.enabled) {
         let q = "tsout. ! queue leaky=downstream max-size-buffers=0 max-size-bytes=0 max-size-time=1000000000";
+        let iface=if o.multicast_iface.trim().is_empty(){String::new()}else{format!(" multicast-iface={}",quote(o.multicast_iface.trim()))};
         d.push(match o.kind {
             OutputType::Srt => format!(
                 "{q} ! srtsink name=out{j} uri={} latency={} wait-for-connection=false async=false sync={sync}",
                 quote(&o.srt.uri()),
                 o.srt.latency_ms
             ),
-            OutputType::Udp => format!("{q} ! udpsink name=out{j} host={} port={} ttl-mc={} sync={sync} async=false", quote(&o.host), o.port, o.ttl),
+            OutputType::Udp => format!("{q} ! udpsink name=out{j} host={} port={} ttl-mc={}{iface} sync={sync} async=false", quote(&o.host), o.port, o.ttl),
             OutputType::Rtp => format!(
-                "{q} ! rtpmp2tpay ! udpsink name=out{j} host={} port={} ttl-mc={} sync={sync} async=false",
+                "{q} ! rtpmp2tpay ! udpsink name=out{j} host={} port={} ttl-mc={}{iface} sync={sync} async=false",
                 quote(&o.host),
                 o.port,
                 o.ttl
@@ -701,15 +750,15 @@ pub fn caption_branch(cfg: &EncoderConfig) -> Option<String> {
             None => (String::new(), String::new()),
         };
         format!(
-            "{src} ! {dvb_tap}tttocea608 name=cc608{n} mode={} ! closedcaption/x-cea-608,format=raw,framerate={}/1 \
+            "{src} ! {dvb_tap}tttocea608 name=cc608{n} mode={} ! closedcaption/x-cea-608,format=raw,framerate={} \
              ! {tap}queue max-size-buffers=0 max-size-bytes=0 max-size-time=2000000000 ! {pad}{side}{dvb}",
             c.mode.gst_nick(),
-            cfg.video.fps
+            cfg.video.rate()
         )
     };
     let to_combiner = format!(
-        "ccconverter ! closedcaption/x-cea-708,format=cc_data,framerate={}/1 ! queue max-size-buffers=0 max-size-bytes=0 max-size-time=2000000000 ! ccc.caption",
-        cfg.video.fps
+        "ccconverter ! closedcaption/x-cea-708,format=cc_data,framerate={} ! queue max-size-buffers=0 max-size-bytes=0 max-size-time=2000000000 ! ccc.caption",
+        cfg.video.rate()
     );
     let tail = |src: &str| {
         if second {
@@ -1263,4 +1312,55 @@ mod tests {
         let p = passthrough_description(&cfg, InputKind::Rtmp, "rtmp://example.org/live/key");
         assert!(p.contains("rtmp2src name=netsrc") && p.contains("flvdemux") && p.contains("mpegtsmux name=pmux"), "{p}");
     }
+}
+
+#[test]
+fn youtube_profiles_and_backup() {
+    gstreamer::init().unwrap();
+    let mut c = EncoderConfig::default();
+    c.rtmp.enabled=true;
+    c.rtmp.url="rtmps://a.rtmps.youtube.com/live2/demo".into();
+    c.rtmp.backup=true;
+    c.rtmp.skip_srt=true;
+    c.video.bitrate_kbps=14000;
+    c.video.fps=60;
+    c.video.ntsc=true;
+    c.video.gop_ms=2000;
+    assert_eq!(output_error(&c),None);
+    assert_eq!(c.rtmp.backup_target().as_deref(),Some("rtmps://b.rtmps.youtube.com:443/live2?backup=1/demo"));
+    let input=ResolvedInput::Test;
+    let desc=encoder_description(&c,&EncoderParts{input:&input,encoder:"x264enc",aac:Some("avenc_aac"),image_ok:false,rtmp:true,record:None});
+    assert!(desc.contains("framerate=60000/1001") && desc.contains("name=backup_v") && desc.contains("name=backup_a"));
+    if crate::caps::element_available("fallbackswitch") && crate::caps::element_available("x264enc") && crate::caps::element_available("avenc_aac") {
+        crate::tsmux::register();
+        crate::lzloudness::register();
+        gstreamer::parse::launch(&desc).unwrap();
+    }
+    for (width,height,min) in [(1280,720,3000),(1920,1080,6000),(2560,1440,8000),(3840,2160,14000)] {
+        c.video.width=width;c.video.height=height;
+        c.video.bitrate_kbps=min-1;
+        assert!(output_error(&c).is_some());
+        c.video.bitrate_kbps=min;
+        assert_eq!(output_error(&c),None);
+    }
+    c.video.transfer=crate::config::Transfer::Hlg;
+    assert!(output_error(&c).is_some());
+    c.rtmp.enabled=false;
+    assert_eq!(output_error(&c),None);
+}
+#[test]
+fn youtube_hls_muxes_one_rendition(){
+    gstreamer::init().unwrap();
+    let mut c=EncoderConfig::default();
+    c.video.gop_ms=2000;c.video.bitrate_kbps=14000;
+    c.hls.enabled=true;c.hls.abr=false;c.hls.playlist_length=5;
+    c.hls.upload_url="https://a.upload.youtube.com/http_upload_hls?cid=demo&copy=0&file=".into();
+    c.hls.dir="/tmp/test".into();
+    assert_eq!(output_error(&c),None);
+    let b=crate::hls::branches(&c);
+    assert_eq!(b.len(),2);
+    assert!(b[0].contains("hlsv.video") && b[1].contains("hlsv.audio"));
+    assert_eq!(crate::hls::rendition_names(&c),["v"]);
+    c.hls.abr=true;
+    assert!(output_error(&c).is_some());
 }

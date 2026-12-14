@@ -22,17 +22,29 @@ cat >"$app/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 plutil -lint "$app/Contents/Info.plist"
+source packaging/mac-signing.sh
 mkdir -p "$app/Contents/Resources"
 cp target/release/AVM-{LICENSE,PATENTS}.txt "$app/Contents/Resources/"
 for tool in avmenc avmdec; do
   cp "target/release/$tool" "$app/Contents/MacOS/"
-  codesign --force --sign - "$app/Contents/MacOS/$tool"
+  codesign --force "${sign_app[@]}" "$app/Contents/MacOS/$tool"
 done
-codesign --force --sign - "$app/Contents/MacOS/lz-streamer"
-codesign --force --sign - "$app"
+codesign --force "${sign_worker[@]}" "$app/Contents/MacOS/lz-streamer"
+codesign --force "${sign_app[@]}" "$app"
 codesign --verify --deep --strict "$app"
 "$app/Contents/MacOS/lz-streamer" --version
 ditto -c -k --keepParent "$app" "$dest/lz-streamer-macos-$(uname -m).zip"
 
-pkgbuild --component "$app" --identifier de.larszumpe.lz-streamer --version "$version" \
+if [[ -n "${signing_dir:-}" ]]; then
+  notarize "$dest/lz-streamer-macos-$(uname -m).zip" "$app"
+  spctl --assess --type execute --verbose "$app"
+  ditto -c -k --keepParent "$app" "$dest/lz-streamer-macos-$(uname -m).zip"
+fi
+pkgbuild ${sign_pkg[@]+"${sign_pkg[@]}"} --component "$app" --identifier de.larszumpe.lz-streamer --version "$version" \
   --install-location /Applications "$dest/lz-streamer-$version-macos-$(uname -m).pkg"
+
+if [[ -n "${signing_dir:-}" ]]; then
+  pkg="$dest/lz-streamer-$version-macos-$(uname -m).pkg"
+  notarize "$pkg" "$pkg"
+  spctl --assess --type install --verbose "$pkg"
+fi
