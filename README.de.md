@@ -1,10 +1,10 @@
 # LZ Streamer | Livestream-Software und SRT-Encoder für Mac, Windows und Linux
 
-[English](README.md) · [Download](#download-und-installation) · [YouTube einrichten](#wie-starte-ich-einen-youtube-livestream) · [Latenz](#wie-gering-ist-die-latenz) · [Lizenz anfragen](#was-kostet-lz-streamer)
+[Produktseite](https://streamer.zumpelars.de/) · [English](README.md) · [Download](#download-und-installation) · [YouTube einrichten](#wie-starte-ich-einen-youtube-livestream) · [Latenz](#wie-gering-ist-die-latenz) · [Preis und Kontakt](#was-kostet-lz-streamer)
 
 **LZ Streamer** ist eine Streaming-Software von [Lars Zumpe Medienproduktion](https://zumpelars.de/). Sie nimmt das Bild einer Kamera oder eines Bildmischers entgegen, zeigt es vor Sendebeginn im Browser und überträgt es an eine Streaming-Plattform oder einen zweiten Standort. Der Rechner vor Ort übernimmt die Kodierung. Als SRT-Decoder kann LZ Streamer das Signal am Ziel wiedergeben.
 
-[Demo oder Angebot anfragen](mailto:info@zumpelars.de?subject=LZ%20Streamer%20-%20Demo%20oder%20Angebot) · [Version 0.7.0 vom 14. Dezember 2026](https://github.com/larszu/lz-streamer/releases/tag/v0.7.0)
+[Interesse anmelden](https://streamer.zumpelars.de/#kontakt) · [Beta-Status](https://streamer.zumpelars.de/#product-status) · [Version 0.7.0 vom 14. Dezember 2026](https://github.com/larszu/lz-streamer/releases/tag/v0.7.0)
 
 ## Für welche Produktionen eignet sich LZ Streamer?
 
@@ -79,8 +79,8 @@ Die [Builds für alle drei Systeme](https://github.com/larszu/lz-streamer/action
 
 ## Was kostet LZ Streamer?
 
-Für Version 0.7.0 ist im Projekt keine Preisliste veröffentlicht. Für eine Lizenzanfrage oder eine Vorführung beschreibe bitte kurz die Produktion, das Betriebssystem, die vorhandene Technik, die Zahl der Kanäle und den geplanten Einsatztermin. Im Repository ist keine allgemeine Projektlizenz hinterlegt.
+LZ Streamer ist in der Betaphase. Kommerzielle Angebote sind noch nicht freigegeben. Wenn du dich für eine spätere Lizenz interessierst, beschreibe im Kontaktformular kurz deine Produktion, das Betriebssystem, die vorhandene Technik, die Zahl der Kanäle und den geplanten Einsatztermin. Im Repository ist keine allgemeine Projektlizenz hinterlegt.
 
-**[Lizenz oder Demo bei Lars Zumpe Medienproduktion anfragen](mailto:info@zumpelars.de?subject=LZ%20Streamer%20-%20Lizenzanfrage)** · [info@zumpelars.de](mailto:info@zumpelars.de) · [Weitere AV-Werkzeuge](https://zumpelars.de/av-suite/)
+**[Interesse bei Lars Zumpe Medienproduktion anmelden](https://streamer.zumpelars.de/#kontakt)** · [info@zumpelars.de](mailto:info@zumpelars.de) · [Weitere AV-Werkzeuge](https://zumpelars.de/av-suite/)
 
 Technische Probleme kannst du mit Versionsnummer und bereinigtem Diagnosebericht [auf GitHub melden](https://github.com/larszu/lz-streamer/issues). Bitte keine Stream-Keys, Zugangsdaten oder vollständigen Upload-Adressen mitsenden.

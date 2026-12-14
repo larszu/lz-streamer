@@ -1,6 +1,6 @@
 # LZ Streamer | Live streaming software, SRT encoder and decoder
 
-[Deutsch](README.de.md) · [Download](#installation) · [Quick start](#quick-start) · [YouTube setup](#live-streaming) · [Performance tests](#performance-and-validation) · [Commercial enquiries](#project-and-support)
+[Product website](https://streamer.zumpelars.de/en/) · [Deutsch](README.de.md) · [Download](#installation) · [Quick start](#quick-start) · [YouTube setup](#live-streaming) · [Performance tests](#performance-and-validation) · [Contact](#project-and-support)
 
 **LZ Streamer** is desktop software for macOS, Windows and Linux by [Lars Zumpe Medienproduktion](https://zumpelars.de/). Take a program feed from a camera, switcher or IP source, check it in your browser and send it to YouTube Live or a remote production site. The encoder runs on your computer.
 
@@ -8,11 +8,11 @@
 - **Remote production** · Send a low-latency SRT feed to a second computer running LZ Streamer as a decoder. Monitor packet loss and retransmissions.
 - **Churches and multi-site events** · Buffer the program for delayed playback, mark cues and share live captions with the audience by QR code.
 
-[Ask about licensing or a demo](mailto:info@zumpelars.de?subject=LZ%20Streamer%20-%20licensing%20and%20demo) · [Technical documentation](#documentation) · [Known limitations](docs/issues-0.7.md)
+[Register interest in LZ Streamer](https://streamer.zumpelars.de/en/#kontakt) · [Technical documentation](#documentation) · [Known limitations](docs/issues-0.7.md)
 
 ## Installation
 
-**Version 0.7.0 · 14 December 2026** · [All packages and release notes](https://github.com/larszu/lz-streamer/releases/tag/v0.7.0) · [SHA-256 checksums](https://github.com/larszu/lz-streamer/releases/download/v0.7.0/SHA256SUMS)
+**Version 0.7.0 · 14 December 2026** · [Beta status](https://streamer.zumpelars.de/en/#product-status) · [All packages and release notes](https://github.com/larszu/lz-streamer/releases/tag/v0.7.0) · [SHA-256 checksums](https://github.com/larszu/lz-streamer/releases/download/v0.7.0/SHA256SUMS)
 
 Upgrading from 0.6.1 or earlier? Stop streams and recordings and [back up your settings](#security-and-operational-notes) first. Opening a legacy configuration migrates it to an encrypted format that older versions cannot read.
 
@@ -405,7 +405,7 @@ Most detailed technical documentation is currently in German. LZ Streamer was in
 
 ## Project and support
 
-For pricing, licensing, a demo or an installation discussion, [contact Lars Zumpe Medienproduktion](mailto:info@zumpelars.de?subject=LZ%20Streamer%20-%20commercial%20enquiry). Include your operating system, camera or switcher, number of channels, target formats and planned event date. No public price list has been published for this release. This repository does not include a project-wide license grant.
+LZ Streamer is in beta. Commercial offers have not yet been released. To discuss a deployment or future licensing, [register your interest with Lars Zumpe Medienproduktion](https://streamer.zumpelars.de/en/#kontakt). Include your operating system, camera or switcher, number of channels, target formats and planned event date. This repository does not include a project-wide license grant.
 
 [Company website](https://zumpelars.de/) · [AV Suite](https://zumpelars.de/av-suite/) · [Report a bug](https://github.com/larszu/lz-streamer/issues) · [Releases](https://github.com/larszu/lz-streamer/releases)
 
