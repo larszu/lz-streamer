@@ -103,6 +103,10 @@ const streaming = (() => {
     }
     return next;
   }
-  return { destinations, profiles, split, detect, target, configure, settings };
+  function belowRealtime(status, fps) {
+    return !!status && status.uptime_s >= 8 && fps > 0 &&
+      status.fps < fps * 0.9 && status.frames < (status.uptime_s - 1) * fps * 0.9;
+  }
+  return { destinations, profiles, split, detect, target, configure, settings, belowRealtime };
 })();
 if (typeof module !== 'undefined') module.exports = streaming;

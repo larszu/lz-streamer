@@ -8,4 +8,17 @@ AV1 über [Enhanced RTMP](https://veovera.org/docs/enhanced/enhanced-rtmp-v2.pdf
 
 Für eigene Builds die AVM-Quellen mit Commit `966a7d7cd6fcf60360caf5dc413b2aeeb65e144d` unter `target/avm-src` auschecken und `python3 packaging/avm.py` ausführen. Das Skript benötigt CMake und einen C/C++-Compiler. Alternativ kann `LZS_AVM_DIR` auf einen absoluten, vertrauenswürdigen Ordner mit `avmenc` und `avmdec` zeigen. Die Installer enthalten beide Programme und ihre Lizenzhinweise.
 
+## Messung am Entwicklungs-Mac
+
+Kurzer Test der Release-Kompilierung mit GStreamer 1.28.8, libaom (av1enc), SMPTE-Testbild und lokaler FLV-Ausgabe ohne Netzwerk. Die Werte stammen aus jeweils etwa elf Sekunden nach dem Anlauf. Datenrate des AV1-Videopfads ohne Audio, CPU-Zeit des Kanalprozesses geteilt durch Laufzeit. 1,0 entspricht einem voll ausgelasteten Kern. Die Bildrate zählt am Encodereingang und ist kein Nachweis des Empfangs bei YouTube.
+
+| Vorgabe | Bilder/s | Mbit/s Video | CPU-Kerne im Mittel |
+|---|---:|---:|---:|
+| 720p30 | 29,52 | 5,74 | 0,48 |
+| 1080p30 | 30,00 | 9,97 | 0,77 |
+| 2160p25 | 24,98 | 29,10 | 3,09 |
+| 2160p50 | 34,56 | 22,91 | 4,60 |
+
+2160p50 erreicht in dieser Konfiguration keine Echtzeit. Bei 2160p25 bleiben für ein zweites Format, dynamische Motive und andere Anwendungen weniger Reserven als bei 1080p30. Für Produktionen die tatsächliche Quelle längere Zeit testen.
+
 Siehe auch die [Recherche zu Sten Björnebro und Live-Mediennetzen](sten-bjoernebro.md).

@@ -11,7 +11,7 @@ LZ Streamer combines hardware-accelerated encoding, IP video transport, live str
   <img src="docs/screenshots/betrieb.png" alt="LZ Streamer web interface with live preview, encoder status and SRT channel" width="100%">
 </picture>
 
-> **Development status:** The release configuration is currently v0.6.0. Features described here reflect the documented implementation on the main branch; hardware support and real-world interoperability vary by platform, installed plugins and destination. LZ Streamer is not yet a YouTube Live Verified encoder or Preferred Partner.
+> **Development status:** The release configuration is currently v0.6.1. Features described here reflect the documented implementation on the main branch; hardware support and real-world interoperability vary by platform, installed plugins and destination. LZ Streamer is not yet a YouTube Live Verified encoder or Preferred Partner.
 
 ## Overview
 
@@ -202,7 +202,7 @@ Download the appropriate package from [GitHub Releases](https://github.com/larsz
 For Ubuntu, use the actual filename of the downloaded package:
 
 ```bash
-sudo apt install ./lz-streamer-0.6.0-linux-amd64.deb
+sudo apt install ./lz-streamer-0.6.1-linux-amd64.deb
 ```
 
 The embedded interface opens in the default browser. Closing the browser does not stop streaming. Stop active streams and recordings before upgrading. The macOS menu bar or terminal Ctrl+C can stop the service.

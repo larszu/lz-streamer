@@ -122,6 +122,8 @@ pub fn encoder_props(factory: &str, bitrate_kbps: u32, gop_frames: u32) -> Vec<(
         "av1enc" => vec![
             p("usage-profile", "realtime"), p("cpu-used", "8"), p("lag-in-frames", "0"),
             p("threads", "8"), p("row-mt", "true"), p("end-usage", "cbr"),
+            // GStreamer 1.28 defaults both bounds to zero. Give CBR room to adjust.
+            p("min-quantizer", "2"), p("max-quantizer", "63"),
             p("target-bitrate", &b), p("keyframe-max-dist", &g),
         ],
         "nvh264enc" | "nvh265enc" | "nvav1enc" => vec![

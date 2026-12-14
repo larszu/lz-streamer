@@ -1408,6 +1408,13 @@ function renderSetup(st) {
   $('#yt-heading').textContent = running ? target : 'Stream einrichten';
   $('#yt-start').disabled = busy || (measuring && !running);
   if (!running) progress();
+  const rateWarning = $('#rate-warning');
+  const expected = st.config.encoder.video.fps;
+  rateWarning.hidden = !running || !streaming.belowRealtime(status, expected);
+  if (!rateWarning.hidden) {
+    const warning = 'Bildrate unter Soll (' + expected + ' fps). Kleinere Auflösung, weniger Bilder pro Sekunde oder einen Hardware-Encoder wählen.';
+    if (rateWarning.textContent !== warning) rateWarning.textContent = warning;
+  }
   const transport = $('#transport');
   transport.hidden = !running || local;
   if (!transport.hidden) {

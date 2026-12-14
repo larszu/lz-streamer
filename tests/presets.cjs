@@ -70,3 +70,10 @@ test('Reload masked keys, preserve both endpoints and reject redirects', () => {
   assert.equal(next.encoder.rtmp.portrait_url,e.rtmp.portrait_url);
   assert.throws(()=>presets.configure({encoder:e},{...options,base:'rtmps://b.rtmps.youtube.com/live2'}));
 });
+test('Warn only after startup and sustained frame loss', () => {
+  const below = (uptime_s,frames,fps) => presets.belowRealtime({uptime_s,frames,fps},50);
+  assert.equal(below(5,100,20),false);
+  assert.equal(below(12,594,39),false);
+  assert.equal(below(12,400,34),true);
+  assert.equal(below(15,520,50),false);
+});

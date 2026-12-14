@@ -344,3 +344,37 @@ fn av1_uhd_two_tile_columns() {
         "{trace}"
     );
 }
+
+#[test]
+fn av1_cbr_respects_budget_on_moving_video() {
+    gst::init().unwrap();
+    if !crate::caps::element_available("av1enc") {
+        return;
+    }
+    let p = gst::parse::launch(
+        "videotestsrc num-buffers=90 pattern=smpte ! video/x-raw,format=I420,width=640,height=360,framerate=30/1 ! av1enc name=enc ! appsink name=out sync=false"
+    ).unwrap().downcast::<gst::Pipeline>().unwrap();
+    let enc = p.by_name("enc").unwrap();
+    let kbps = 1500;
+    for (key, value) in crate::caps::encoder_props("av1enc", kbps, 60) {
+        enc.set_property_from_str(key, &value);
+    }
+    let sink = p
+        .by_name("out")
+        .unwrap()
+        .downcast::<app::AppSink>()
+        .unwrap();
+    p.set_state(gst::State::Playing).unwrap();
+    let mut sizes = Vec::new();
+    while let Some(sample) = sink.try_pull_sample(gst::ClockTime::from_seconds(10)) {
+        sizes.push(sample.buffer().unwrap().size());
+    }
+    p.set_state(gst::State::Null).unwrap();
+    assert_eq!(sizes.len(), 90);
+    // Allow keyframe bursts and rate-control convergence during these 3 s.
+    let rate = sizes.iter().sum::<usize>() * 8 / 3000;
+    assert!(
+        (500..=2250).contains(&rate),
+        "AV1 CBR at {kbps} kbit/s produced {rate} kbit/s"
+    );
+}
