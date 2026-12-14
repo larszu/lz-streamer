@@ -15,6 +15,9 @@ UninstallDisplayIcon={app}\lz-streamer.exe
 InfoBeforeFile=WINDOWS-LIESMICH.txt
 
 [Files]
+Source: "..\target\release\avmenc.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\target\release\avmdec.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\target\release\AVM-*.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\release\lz-streamer.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\release\*.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "WINDOWS-LIESMICH.txt"; DestDir: "{app}"; Flags: ignoreversion

@@ -6,6 +6,8 @@ pkg=$(mktemp -d)
 trap 'rm -rf "$pkg"' EXIT
 mkdir -p target/desktop "$pkg/DEBIAN" "$pkg/usr/share/applications" "$pkg/usr/bin" "$pkg/usr/lib/lz-streamer/plugins"
 install -m 755 target/release/lz-streamer "$pkg/usr/lib/lz-streamer/"
+install -m 755 target/release/avm{enc,dec} "$pkg/usr/lib/lz-streamer/"
+install -m 644 target/release/AVM-{LICENSE,PATENTS}.txt "$pkg/usr/lib/lz-streamer/"
 for plugin in fallbackswitch rsaudiofx; do
   install -m 644 "target/plugins/libgst$plugin.so" "$pkg/usr/lib/lz-streamer/plugins/"
 done

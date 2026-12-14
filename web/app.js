@@ -629,10 +629,36 @@ $('#mail-test').onclick = async () => {
 };
 
 const bytes = n => n > 1e9 ? `${fmt.format(n / 1e9)} GB` : `${fmt.format(n / 1e6)} MB`;
+let exportingAV2 = false;
+async function exportAV2(name) {
+  if (exportingAV2) return;
+  exportingAV2 = true;
+  const status = $('#av2-status');
+  status.textContent = 'AV2-Probe wird kodiert und zur Kontrolle dekodiert …';
+  $$('#recordings [data-av2]').forEach(b => b.disabled = true);
+  try {
+    const r = await fetch('/api/recordings/' + encodeURIComponent(name) + '/av2', {method:'POST'});
+    if (!r.ok) throw new Error((await r.json()).error || 'AV2-Export fehlgeschlagen');
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await r.blob());
+    link.download = name.replace(/\.(ts|mp4)$/, '') + '-av2.ivf';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    status.textContent = 'AV2-Probe geprüft · 8 Bilder dekodiert. Download gestartet.';
+  } catch (e) { status.textContent = e.message; }
+  finally {
+    exportingAV2 = false;
+    $$('#recordings [data-av2]').forEach(b => b.disabled = false);
+  }
+}
 function renderRecordings(list) {
+  const av2 = last?.caps?.av2_export && last.user.role === 'admin';
+  $('#av2-note').textContent = av2 ? 'AV2-Probe bei gestopptem Hauptkanal · erste Sekunde · 320 × 180 · 8 fps · IVF ohne Ton. Der Referenzencoder kann mehrere Minuten benötigen.' :
+    last?.user.role === 'admin' ? 'Für lokale AV2-Proben werden avmenc und avmdec benötigt.' : '';
   $('#recordings').innerHTML = list.length ? list.map(f => `<li><span>${esc(f.name)} <small>${bytes(f.bytes)} · ${new Date(f.modified_ms).toLocaleString('de-DE')}</small></span>
-    <a class="btn btn--soft" href="/api/recordings/${encodeURIComponent(f.name)}">Herunterladen</a>${(f.subtitles || []).map(s => `<a class="btn btn--soft" href="/api/recordings/${encodeURIComponent(s)}" download>${esc(s.split('.').pop().toUpperCase())}</a>`).join('')}<button class="btn btn--soft" data-up="${esc(f.name)}">Hochladen</button><button class="btn btn--danger" data-del="${esc(f.name)}">Löschen</button></li>`).join('')
+    <a class="btn btn--soft" href="/api/recordings/${encodeURIComponent(f.name)}">Herunterladen</a>${(f.subtitles || []).map(s => `<a class="btn btn--soft" href="/api/recordings/${encodeURIComponent(s)}" download>${esc(s.split('.').pop().toUpperCase())}</a>`).join('')}${av2 ? '<button class="btn btn--soft" data-av2="'+esc(f.name)+'">AV2-Probe</button>' : ''}<button class="btn btn--soft" data-up="${esc(f.name)}">Hochladen</button><button class="btn btn--danger" data-del="${esc(f.name)}">Löschen</button></li>`).join('')
     : '<li class="empty">Noch keine Aufnahmen. Einschalten unter Betrieb → Mehr Einstellungen → Aufnahme parallel.</li>';
+  $$('#recordings [data-av2]').forEach(b => { b.disabled = exportingAV2; b.onclick = () => exportAV2(b.dataset.av2); });
   $$('#recordings [data-del]').forEach(b => b.onclick = async () => { await api('DELETE', `/api/recordings/${encodeURIComponent(b.dataset.del)}`); loadAdmin(); });
   $$('#recordings [data-up]').forEach(b => b.onclick = async () => { const r = await api('POST', `/api/recordings/${encodeURIComponent(b.dataset.up)}/upload`); toast(`${r.jobs} Upload(s) eingereiht`); });
 }
@@ -1247,6 +1273,10 @@ $('#upload-test').onclick = async () => {
     updatePreset();
   }
 };
+function encoderChoices(caps, codec) {
+  const uhd = $('#yt-quality').value.startsWith('2160');
+  return caps[codec === 'av1' && uhd ? 'av1_uhd' : codec] || [];
+}
 function progress() {
   const id = $('#destination').value, codec = $('#yt-codec').value;
   let target = id === 'local';
@@ -1263,7 +1293,7 @@ function progress() {
   }
   const caps = last.caps;
   const checks = {picture: !$('#preview').hidden, target,
-    codec: !!(caps[codec]?.length && caps.aac && caps.standby_switch && (id === 'local' || caps.rtmp) &&
+    codec: !!(encoderChoices(caps, codec).length && caps.aac && caps.standby_switch && (id === 'local' || caps.rtmp) &&
       (codec !== 'h265' || caps.enhanced_rtmp))};
   for (const [name, ok] of Object.entries(checks))
     $('[data-check="'+name+'"]').toggleAttribute('data-done', ok);
@@ -1279,7 +1309,7 @@ function updatePreset() {
   for (const option of quality.options) option.disabled = !local && !yt && option.value.startsWith('2160');
   if (quality.value.startsWith('2160') && !local && !yt) quality.value = '1080p30';
   for (const option of codecs.options) {
-    option.disabled = option.value !== 'h264' && (!(local || yt) || (option.value === 'h265' && !caps.enhanced_rtmp) || !caps[option.value]?.length);
+    option.disabled = option.value !== 'h264' && (!(local || yt) || (option.value === 'h265' && !caps.enhanced_rtmp) || !encoderChoices(caps, option.value).length);
   }
   if (!codecs.value || codecs.selectedOptions[0]?.disabled) codecs.value = 'h264';
   const codec = codecs.value;
@@ -1294,10 +1324,12 @@ function updatePreset() {
   $('#bandwidth').hidden = local;
   $('#upload-rate').disabled = local || measuring;
   const plan = streaming.settings(quality.value, id, codec, dual, uploadRate());
-  const first = caps[codec]?.[0];
+  const first = encoderChoices(caps, codec)[0];
   const notes = [first ? 'Automatisch · ' + first.label : 'Kein Encoder verfügbar'];
   if (plan.height === 2160) notes.push(yt ? 'HD wird hochskaliert. YouTube nutzt normale Latenz.' : 'HD wird hochskaliert.');
-  if (codec === 'av1') notes.push('AV1 deaktiviert Aufnahme, TS und eingebettete Untertitel.');
+  if (codec === 'av1') notes.push((plan.height === 2160 ? 'Zwei Kachelspalten · ' : '') + 'AV1 · SDR · ohne Aufnahme, TS und eingebettete Untertitel.');
+  if (plan.height === 2160 && !caps.av1_uhd?.length) notes.push('AV1 in 4K benötigt einen Encoder mit zwei Kachelspalten.');
+  if (yt && codec !== 'h264') notes.push('Empfang in Studio vorab prüfen. Bei Problemen H.264 wählen.');
   if (codec !== 'h264' && !first?.hardware) notes.push('Software-Encoding vorab lokal auf volle Bildrate testen.');
   if (!caps.enhanced_rtmp && (yt || local)) notes.push('HEVC benötigt GStreamer mit eflvmux.');
   $('#codec-note').textContent = notes.join(' · ');

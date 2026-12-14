@@ -144,6 +144,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/recordings", get(recordings))
         .route("/api/recordings/{name}", get(recording_get).delete(recording_delete))
         .route("/api/recordings/{name}/upload", post(recording_upload))
+        .route("/api/recordings/{name}/av2", post(av2_export))
         .route("/api/uploads", get(uploads_get).put(uploads_put))
         .route("/api/uploads/retry", post(uploads_retry))
         .route("/api/uploads/clear", post(uploads_clear))
@@ -457,6 +458,12 @@ async fn start(State(app): S) -> Response {
     if cfg.role == crate::config::Role::Encoder {
         let e = &cfg.encoder;
         let r = &e.rtmp;
+        if e.video.codec == crate::config::Codec::Av1 {
+            let uhd = e.video.width >= 3840 && e.video.height >= 2160;
+            if app.caps.av1.is_empty() || uhd && app.caps.av1_uhd.is_empty() {
+                return err(StatusCode::BAD_REQUEST, "Kein geeigneter AV1-Encoder. Für UHD werden zwei Kachelspalten benötigt.");
+            }
+        }
         if let Some(reason) = crate::pipeline::output_error(e) {
             return err(StatusCode::BAD_REQUEST, reason);
         }
@@ -867,6 +874,31 @@ async fn recordings(State(app): S) -> impl IntoResponse {
         })
         .collect();
     Json(list)
+}
+
+async fn av2_export(State(app): S, Path(name): Path<String>) -> Response {
+    static SLOT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
+    let Some(n) = admin::safe_name(&name).filter(|n| n.ends_with(".mp4") || n.ends_with(".ts")) else {
+        return err(StatusCode::BAD_REQUEST, "Nur TS oder MP4 aus den Aufnahmen");
+    };
+    let file = record_dir(&app, &app.sup.config().await).join(n);
+    if !file.symlink_metadata().is_ok_and(|m| m.is_file()) {
+        return err(StatusCode::NOT_FOUND, "Aufnahme nicht gefunden");
+    }
+    if app.sup.snapshot().await.running {
+        return err(StatusCode::CONFLICT, "AV2-Proben sind nur bei gestopptem Hauptkanal möglich.");
+    }
+    let Ok(slot) = SLOT.try_acquire() else { return err(StatusCode::CONFLICT, "AV2-Export läuft bereits."); };
+    let result = tokio::task::spawn_blocking(move || {
+        let _slot = slot;
+        crate::av2::export(&file, 320, 8)
+    }).await;
+    match result {
+        Ok(Ok(bytes)) => ([(header::CONTENT_TYPE, "application/octet-stream"),
+            (header::CONTENT_DISPOSITION, "attachment; filename=av2-probe.ivf"),
+            (header::CACHE_CONTROL, "no-store")], bytes).into_response(),
+        _ => err(StatusCode::UNPROCESSABLE_ENTITY, "AV2-Probe fehlgeschlagen. Abgeschlossene Aufnahme ab einer Sekunde und AVM-Installation prüfen."),
+    }
 }
 
 async fn recording_get(State(app): S, Path(name): Path<String>) -> Response {

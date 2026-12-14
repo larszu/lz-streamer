@@ -80,6 +80,23 @@ pub fn encoder_candidates_with(codec: Codec, choice: &str, available: impl Fn(&s
     out
 }
 
+/// YouTube requires at least two tile columns at UHD. libaom's property
+/// uses log2, whereas VA exposes the actual count. Don't guess for drivers
+/// that expose no tile configuration.
+pub fn av1_tiles(factory: &str) -> Option<(&'static str, u32)> {
+    match factory {
+        "av1enc" => Some(("tile-columns", 1)),
+        "vaav1enc" => Some(("num-tile-cols", 2)),
+        _ => None,
+    }
+}
+
+pub fn av1_uhd(factory: &str) -> bool {
+    use gstreamer::prelude::*;
+    let Some((key, _)) = av1_tiles(factory) else { return false };
+    gstreamer::ElementFactory::make(factory).build().is_ok_and(|e| e.has_property(key))
+}
+
 pub fn encoder_candidates(codec: Codec, choice: &str) -> Vec<EncoderInfo> {
     encoder_candidates_with(codec, choice, element_available)
 }
@@ -279,7 +296,9 @@ pub struct Capabilities {
     pub h264: Vec<EncoderInfo>,
     pub h265: Vec<EncoderInfo>,
     pub av1: Vec<EncoderInfo>,
+    pub av1_uhd: Vec<EncoderInfo>,
     pub enhanced_rtmp: bool,
+    pub av2_export: bool,
     pub srt: bool,
     pub rtmp: bool,
     pub decklink_plugin: bool,
@@ -295,7 +314,11 @@ impl Capabilities {
             h264: encoder_candidates(Codec::H264, "auto"),
             h265: encoder_candidates(Codec::H265, "auto"),
             av1: if element_available("av1parse") { encoder_candidates(Codec::Av1, "auto") } else { vec![] },
+            av1_uhd: if element_available("av1parse") {
+                encoder_candidates(Codec::Av1, "auto").into_iter().filter(|e| av1_uhd(e.factory)).collect()
+            } else { vec![] },
             enhanced_rtmp: element_available("eflvmux"),
+            av2_export: crate::av2::available(),
             srt: element_available("srtsink") && element_available("srtsrc"),
             rtmp: element_available("rtmp2sink") && element_available("flvmux"),
             decklink_plugin: element_available("decklinkvideosrc"),

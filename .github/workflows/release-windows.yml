@@ -21,6 +21,14 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.tag || github.sha }}
+      - uses: actions/checkout@v5
+        with:
+          repository: AOMediaCodec/avm
+          ref: 966a7d7cd6fcf60360caf5dc413b2aeeb65e144d # v1.0.0
+          path: target/avm-src
+          persist-credentials: false
+      - name: AV2 reference tools
+        run: python packaging/avm.py
       - name: GStreamer installieren
         shell: pwsh
         run: |
@@ -56,6 +64,8 @@ jobs:
           $d = "lz-streamer-$env:PACKAGE_TAG-windows-x64"
           New-Item -ItemType Directory $d | Out-Null
           Copy-Item target\release\lz-streamer.exe $d\
+          Copy-Item target\release\avm*.exe $d\
+          Copy-Item target\release\AVM-*.txt $d\
           Copy-Item README.md $d\
           Copy-Item packaging\WINDOWS-LIESMICH.txt $d\LIESMICH.txt
           Get-ChildItem target\release\*.dll | Copy-Item -Destination $d

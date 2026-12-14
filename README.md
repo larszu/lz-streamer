@@ -11,7 +11,7 @@ LZ Streamer combines hardware-accelerated encoding, IP video transport, live str
   <img src="docs/screenshots/betrieb.png" alt="LZ Streamer web interface with live preview, encoder status and SRT channel" width="100%">
 </picture>
 
-> **Development status:** The release configuration is currently v0.5.0. Features described here reflect the documented implementation on the main branch; hardware support and real-world interoperability vary by platform, installed plugins and destination. LZ Streamer is not yet a YouTube Live Verified encoder or Preferred Partner.
+> **Development status:** The release configuration is currently v0.6.0. Features described here reflect the documented implementation on the main branch; hardware support and real-world interoperability vary by platform, installed plugins and destination. LZ Streamer is not yet a YouTube Live Verified encoder or Preferred Partner.
 
 ## Overview
 
@@ -19,7 +19,7 @@ LZ Streamer combines hardware-accelerated encoding, IP video transport, live str
 | --- | --- |
 | Multi-channel operation | Independent encoder and decoder processes with automatic supervision and recovery |
 | Video inputs | SDI/HDMI via DeckLink or UltraStudio, USB/UVC, files, test signals and IP sources |
-| Encoding | H.264, HEVC; experimental AV1 for Enhanced RTMP |
+| Encoding | H.264, HEVC; AV1 for Enhanced RTMP |
 | Video formats | HD to UHD/4K, up to 60 fps depending on encoder and hardware; 10-bit and HDR options |
 | Transport | SRT, RIST, UDP/RTP, RTMP/RTMPS, HLS and DASH |
 | Live streaming | YouTube, Twitch, Facebook, Vimeo and custom RTMP(S) destinations |
@@ -93,7 +93,7 @@ The transport gateway bypasses video processing, standby substitution and RTMP o
 | AMD | AMF where available |
 | CPU fallback | x264/x265; AV1 options depend on available plugins |
 
-The encoder detects available backends and can fall back if a hardware encoder fails to open. Use the local test before a live production to verify the actual frame rate and system load. Experimental AV1 uses Enhanced FLV/RTMP and currently excludes TS output, embedded captions and recording in the AV1 quick-start workflow.
+The encoder detects available backends and can fall back if a hardware encoder fails to open. Use the local test before a live production to verify the actual frame rate and system load. AV1 uses Enhanced FLV/RTMP and currently excludes TS output, embedded captions and recording in the AV1 quick-start workflow.
 
 ### Transport and redundancy
 
@@ -102,7 +102,7 @@ The encoder detects available backends and can fall back if a hardware encoder f
 | SRT | Caller/listener; rendezvous for supported routes, latency, stream ID, AES and optional packet-filter FEC |
 | RIST | Redundant network paths and receiver-side packet merging |
 | UDP / RTP | MPEG-TS transport, including multicast |
-| RTMP / RTMPS | H.264/AAC; HEVC via `eflvmux`; experimental AV1 via Enhanced RTMP on compatible destinations |
+| RTMP / RTMPS | H.264/AAC; HEVC via `eflvmux`; AV1 via Enhanced RTMP on compatible destinations |
 | HLS | MPEG-TS or CMAF, aligned adaptive bitrate renditions, multilingual audio and captions |
 | DASH | CMAF-based manifests and representations |
 | Buffered delivery | Acknowledged segments, receiver-side delayed playback and distribution |
@@ -120,6 +120,12 @@ The optional buffered contribution workflow sends checksummed segments to a rece
 The receiver can distribute to streaming platforms, SRT, UDP and an integrated web player at `/player`, including a media library, chapters and viewer counts. Remote site decoders can use a common playback delay.
 
 See [resilient delivery documentation](docs/gesicherte-uebertragung.md).
+
+## AV1 live and offline AV2 export
+
+AV1 uses 8-bit Main 4:2:0 SDR. For UHD, the streamer only selects encoders with explicit tile controls (libaom or VA-API). The test suite checks the tile count in the encoded 4K bitstream and decodes the AV1 and AAC tracks. Local RTMP tests do not certify YouTube interoperability. Validate stream health and playback for the intended event in Studio before going live.
+
+Under **Verwaltung → Aufnahmen**, an administrator can export the first second of a finished recording as a silent 320 × 180 AV2 clip at 8 fps. The AVM reference decoder verifies the output before download. This is a local IVF export. YouTube has no documented AV2 live ingest. See [codec details and CLI options](docs/av1-av2.md) and [background on live media networks](docs/sten-bjoernebro.md).
 
 ## Live streaming
 
@@ -154,7 +160,7 @@ This feature applies to the direct encoder, not TS passthrough or buffered recei
 | Manual stream-key workflow and platform presets | [OAuth account connection and channel selection](https://github.com/larszu/lz-streamer/issues/101) |
 | Horizontal and vertical RTMP(S) output | [Event management through the Live Streaming API](https://github.com/larszu/lz-streamer/issues/102) |
 | Local encoder status and RTMP acknowledgements | [YouTube Stream Health API](https://github.com/larszu/lz-streamer/issues/103) |
-| HEVC Enhanced RTMP; experimental AV1 | [YouTube-specific HEVC/AV1 interoperability](https://github.com/larszu/lz-streamer/issues/114) |
+| HEVC Enhanced RTMP; AV1 | [YouTube-specific HEVC/AV1 interoperability](https://github.com/larszu/lz-streamer/issues/114) |
 | Generic HLS output and HDR signaling | [YouTube HLS ingest](https://github.com/larszu/lz-streamer/issues/113) and [HDR end-to-end testing](https://github.com/larszu/lz-streamer/issues/115) |
 | Local reconnect and standby | [Primary/backup YouTube ingest](https://github.com/larszu/lz-streamer/issues/105) |
 
@@ -196,7 +202,7 @@ Download the appropriate package from [GitHub Releases](https://github.com/larsz
 For Ubuntu, use the actual filename of the downloaded package:
 
 ```bash
-sudo apt install ./lz-streamer-0.5.0-linux-amd64.deb
+sudo apt install ./lz-streamer-0.6.0-linux-amd64.deb
 ```
 
 The embedded interface opens in the default browser. Closing the browser does not stop streaming. Stop active streams and recordings before upgrading. The macOS menu bar or terminal Ctrl+C can stop the service.

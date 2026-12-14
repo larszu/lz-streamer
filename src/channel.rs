@@ -912,6 +912,11 @@ impl Channel {
             bail!("fallbackswitch fehlt (gst-plugins-rs) – bitte nachinstallieren");
         }
         let mut candidates = caps::encoder_candidates(cfg.video.codec, &cfg.video.encoder);
+        let needs_tiles = cfg.video.codec == Codec::Av1 && cfg.video.width >= 3840 && cfg.video.height >= 2160;
+        if needs_tiles {
+            candidates.retain(|e| caps::av1_uhd(e.factory));
+            if candidates.is_empty() { bail!("AV1 in 4K benötigt zwei Kachelspalten. av1enc oder vaav1enc installieren."); }
+        }
         if pipeline::interlaced_output(cfg) {
             // Halbbild-Kodierung kann hier nur x264
             candidates.retain(|e| e.factory == "x264enc");
@@ -975,6 +980,12 @@ impl Channel {
                 }
                 if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| venc.set_property_from_str(&k, &v))).is_err() {
                     event(&events, "warn", format!("Zusatzparameter {k}={v} nicht gesetzt"));
+                }
+            }
+            if needs_tiles {
+                let (property, value) = caps::av1_tiles(enc.factory).unwrap();
+                for el in std::iter::once(venc.clone()).chain(pipeline.by_name("venc2")) {
+                    el.set_property(property, value);
                 }
             }
             count_frames(&venc.static_pad("sink").unwrap(), &counters);
@@ -2431,7 +2442,10 @@ mod tests {
             ch.stop();
             assert_eq!(state, "Test läuft", "{name}");
             let probe = std::process::Command::new("ffprobe").args(["-v","error","-show_entries","stream=codec_name,width,height","-of","csv=p=0"]).arg(&file).output().unwrap();
+            let decoded = std::process::Command::new("ffmpeg").args(["-v", "error", "-xerror", "-i"])
+                .arg(&file).args(["-map","0:v:0","-map","0:a:0","-f","null","-"]).output().unwrap();
             let _ = std::fs::remove_file(file);
+            assert!(decoded.status.success(), "{name}: {}", String::from_utf8_lossy(&decoded.stderr));
             let streams = String::from_utf8_lossy(&probe.stdout);
             assert!(streams.contains("640,360") && streams.contains("aac") && streams.contains(name), "{name}: {streams} {:?}", probe.stderr);
         }

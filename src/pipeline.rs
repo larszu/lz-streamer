@@ -87,6 +87,7 @@ pub fn raw_format(cfg: &EncoderConfig) -> &'static str {
 /// videoconvert passt dabei nur die Matrix an, die Kennlinie wird nicht umgerechnet.
 fn colorimetry(cfg: &EncoderConfig) -> &'static str {
     match cfg.video.transfer {
+        crate::config::Transfer::Sdr if cfg.video.codec == Codec::Av1 => ",colorimetry=bt709",
         crate::config::Transfer::Sdr => "",
         crate::config::Transfer::Pq => ",colorimetry=bt2100-pq",
         crate::config::Transfer::Hlg => ",colorimetry=bt2100-hlg",
@@ -327,6 +328,11 @@ pub struct EncoderParts<'a> {
 
 pub fn output_error(cfg: &EncoderConfig) -> Option<&'static str> {
     let v = &cfg.video;
+    if v.codec == Codec::Av1 && (v.transfer != crate::config::Transfer::Sdr || v.bframes != 0 ||
+        v.fps == 0 || v.fps > 60 || v.gop_ms > 4000 || !v.extra.trim().is_empty() ||
+        !v.profile.is_empty() && v.profile != "main" || !v.level.is_empty()) {
+        return Some("AV1 benötigt SDR, Main, automatisches Level, maximal 60 fps, GOP bis 4 Sekunden und keine B-Frames oder Zusatzparameter.");
+    }
     if v.codec == Codec::Av1 && (!rtmp_active(cfg) || !cfg.rtmp.skip_srt ||
         cfg.record.enabled || cfg.outputs.iter().any(|o| o.enabled) || cfg.hls.enabled ||
         cfg.rsp.enabled || cfg.anc.st2038 || cfg.anc.scte35 || cfg.captions.source != CaptionSource::Off ||
@@ -352,7 +358,7 @@ pub fn rtmp_active(cfg: &EncoderConfig) -> bool {
 pub fn encoder_description(cfg: &EncoderConfig, parts: &EncoderParts) -> String {
     let timeout_ns = cfg.standby.timeout_ms as u64 * 1_000_000;
     let av1 = cfg.video.codec == Codec::Av1;
-    let parser = if av1 { "av1parse" } else if cfg.video.codec == Codec::H265 { "h265parse config-interval=-1" } else { "h264parse config-interval=-1" };
+    let parser = if av1 { "av1parse ! video/x-av1,stream-format=obu-stream,alignment=tu" } else if cfg.video.codec == Codec::H265 { "h265parse config-interval=-1" } else { "h264parse config-interval=-1" };
     let mut d = Vec::new();
 
     let has_cc = caption_branch(cfg).is_some();

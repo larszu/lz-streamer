@@ -20,6 +20,15 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// AV2-Videoprobe aus einer lokalen Aufnahme, 8 fps, ohne Ton
+    Av2 {
+        input: PathBuf,
+        output: PathBuf,
+        #[arg(long,default_value_t=320)]
+        width: u32,
+        #[arg(long,default_value_t=8)]
+        frames: u32,
+    },
     /// Weboberfläche und Aufpasser starten (Standard)
     Serve {
         #[arg(long, default_value_t = lz_streamer::DEFAULT_PORT)]
@@ -188,6 +197,14 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     let desktop = cli.cmd.is_none();
     match cli.cmd.unwrap_or(Cmd::Serve { port: lz_streamer::DEFAULT_PORT, bind: "127.0.0.1".into(), config: None, autostart: false, https: false, osc: "127.0.0.1:4211".into() }) {
+        Cmd::Av2 { input, output, width, frames } => {
+            use std::io::Write;
+            anyhow::ensure!(!output.exists(), "Ausgabedatei existiert bereits");
+            let data = lz_streamer::av2::export(&input, width, frames)?;
+            std::fs::File::create_new(output)?.write_all(&data)?;
+            println!("AV2 geprüft, {frames} Bilder, {} Bytes", data.len());
+            Ok(())
+        }
         Cmd::Channel { config, preview } => {
             let cfg: Config = serde_json::from_slice(&std::fs::read(&config)?)?;
             let opts = ChannelOptions { preview_path: preview };

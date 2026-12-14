@@ -22,6 +22,12 @@ cat >"$app/Contents/Info.plist" <<PLIST
 </dict></plist>
 PLIST
 plutil -lint "$app/Contents/Info.plist"
+mkdir -p "$app/Contents/Resources"
+cp target/release/AVM-{LICENSE,PATENTS}.txt "$app/Contents/Resources/"
+for tool in avmenc avmdec; do
+  cp "target/release/$tool" "$app/Contents/MacOS/"
+  codesign --force --sign - "$app/Contents/MacOS/$tool"
+done
 codesign --force --sign - "$app/Contents/MacOS/lz-streamer"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
