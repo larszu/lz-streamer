@@ -1,296 +1,369 @@
-# lz-streamer
+# LZ Streamer
+
+**Multi-channel video encoding, decoding and streaming for professional AV and broadcast workflows.**
+
+LZ Streamer combines hardware-accelerated encoding, IP video transport, live streaming, resilient delivery and remote management in a single application. Built with Rust and GStreamer, it runs on macOS, Windows and Linux and is operated through an integrated web interface.
+
+[Download latest release](https://github.com/larszu/lz-streamer/releases/latest) · [Documentation](docs/) · [Release notes](packaging/RELEASE.md) · [Report an issue](https://github.com/larszu/lz-streamer/issues)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/betrieb-dark.png">
-  <img src="docs/screenshots/betrieb.png" alt="lz-streamer: Seite Betrieb mit laufendem Kanal (Testbild, Hardware-Encoder, SRT-Listener)" width="100%">
+  <img src="docs/screenshots/betrieb.png" alt="LZ Streamer web interface with live preview, encoder status and SRT channel" width="100%">
 </picture>
 
-A single-channel SRT video encoder/decoder in Rust + GStreamer with a one-screen web UI. Hardware encoders first (VideoToolbox, NVENC, VA-API/QSV), x264/x265 as fallback, standby picture on signal loss without dropping the output, and a supervisor that restarts the channel process. Decoder role uses the same binary.*
+> **Development status:** The release configuration is currently v0.5.0. Features described here reflect the documented implementation on the main branch; hardware support and real-world interoperability vary by platform, installed plugins and destination. LZ Streamer is not yet a YouTube Live Verified encoder or Preferred Partner.
 
-Eigener Video-Encoder und -Decoder: **Eingang → Encoder → SRT** (dazu optional RTMP), bedient über eine Weboberfläche auf einem Bildschirm. Dieselbe Software empfängt auch: **SRT → Decoder → DeckLink-Ausgang oder Fenster**.
+## Overview
 
-## Was es kann (Version 0.1)
+| Capability | What LZ Streamer offers |
+| --- | --- |
+| Multi-channel operation | Independent encoder and decoder processes with automatic supervision and recovery |
+| Video inputs | SDI/HDMI via DeckLink or UltraStudio, USB/UVC, files, test signals and IP sources |
+| Encoding | H.264, HEVC; experimental AV1 for Enhanced RTMP |
+| Video formats | HD to UHD/4K, up to 60 fps depending on encoder and hardware; 10-bit and HDR options |
+| Transport | SRT, RIST, UDP/RTP, RTMP/RTMPS, HLS and DASH |
+| Live streaming | YouTube, Twitch, Facebook, Vimeo and custom RTMP(S) destinations |
+| Resilient delivery | Standby picture, automatic reconnect, process recovery and buffered contribution |
+| Audio | Multi-track routing, loudness control, speech enhancement and isolated plugin hosting |
+| Captions and graphics | Live transcription, translation, closed captions and OGraf graphics integration |
+| Recording | Segmented TS or fragmented MP4; automated uploads |
+| Management | Web UI, REST API, OSC, monitoring, alarms, profiles and scheduling |
 
-- **Ein Kanal**, Rolle umschaltbar: *Senden* (Encoder) oder *Empfangen* (Decoder).
-- **Eingänge:** DeckLink/UltraStudio (SDI/HDMI, Format wird erkannt, Halbbilder werden aufgelöst), USB-Video (UVC, z. B. AJA U-TAP; höchstens 1080p60, Ton über den Standard-Toneingang, kein VANC), Videodatei oder Testbild mit 1-kHz-Ton. Dazu **Netz-Eingänge:** MPEG-TS über SRT (Caller, Listener, Rendezvous; Passwort, Stream-ID), UDP und RTP (auch Multicast) sowie RTMP von einem Server abholen. Eine eingefügte Adresse (`srt://…`, `udp://@239.1.2.3:1234`, `rtp://…`, `rtmp://…`) wird zerlegt und stellt die Eingangsart. „Neu kodieren“ dekodiert und läuft durch die ganze Kette (Standbild, Tonmatrix, Untertitel); fällt die Quelle aus, kommt das Standbild, kehrt sie zurück, verbindet der Eingang selbst neu. „Durchreichen“ gibt den Transportstrom ohne Neukodierung auf alle TS-Ausgänge (Gateway), ohne Standbild und ohne RTMP-Ausgang. „Automatisch“ nimmt das erste gefundene DeckLink-Gerät, sonst das Testbild – und sagt das in der Oberfläche.
-- **Encoder:** Hardware zuerst – Mac `vtenc_h264_hw`/`vtenc_h265_hw`, Linux NVENC, VA-API, Quick Sync –, sonst x264/x265. Lässt sich ein Hardware-Encoder laden, aber nicht öffnen, nimmt der Kanal von selbst den nächsten. Voreinstellung latenzarm: keine B-Frames, kein Lookahead, GOP 1 s, CBR, SPS/PPS vor jedem Keyframe.
-- **Formate:** 720p30 bis 2160p60, H.264 oder H.265 sowie AV1 für RTMP. Ein HD-Eingang wird für UHD-Ausgänge mehrthreadig mit Lanczos (Hüllkurve 3) hochskaliert (am M1 Pro 1080p50 → 2160p50 in Echtzeit).
-- **SRT** als Caller („An Ziel senden“) oder Listener („Auf Gegenstelle warten“), Latenz, Passwort (AES), Stream-ID. Eine eingefügte Adresse `srt://host:port?mode=…` wird zerlegt.
-- **RTMP** zusätzlich (H.264 oder HEVC + AAC) in einer eigenen Teil-Pipeline: Bricht RTMP ab, versucht es nach 5 s erneut, SRT läuft unberührt weiter.
-- **Robust wie das Vorbild:**
-  - Ein Signalwächter (`fallbackswitch`) schaltet nach 500 ms ohne Bild auf ein Standbild um (Balken, Schwarz oder Bilddatei, mit Text), Ton auf Stille. Der Ausgang reißt nicht ab, und kommt das Signal zurück, schaltet er zurück.
-  - Der Kanal läuft als eigener Prozess. Ein Aufpasser startet ihn neu, wenn er abstürzt, sich 6 s nicht meldet oder 8 s keine Daten mehr ausgibt. Die Pause zwischen den Versuchen wächst von 1 s bis höchstens 10 s.
-  - Endet der Aufpasser, beendet sich auch der Kanal. Es bleiben keine verwaisten Prozesse zurück.
-- **Live-Status:** Vorschaubild, Signal und Eingangsformat, Bitrate, SRT-RTT, Verluste und Wiederholungen, Encoder (Hardware/Software), Bilder/s, Laufzeit, Neustarts, Ereignisliste. Mit „Signalverlust testen“ lässt sich das Standbild ohne Kabelziehen ausprobieren.
-- **Ton wie im Broadcast:** Matrix vom Eingang (2/8/16 eingebettete SDI-Kanäle) auf bis zu 8 Tonspuren je Ausgang, Mono/Stereo/Downmix, Pegel, Stumm, Sprachkennung (ISO 639) im TS. Der Decoder wählt die Spur nach Sprache oder Nummer.
-- **Grafiken (OGraf):** Neben den Untertiteln (Ebene 1) nimmt Ebene 2 beliebige OGraf-Grafiken des Renderers auf, etwa Bauchbinde (`lz-lower-third`), Titel oder Liedtexte (`lz-lyrics`). Bedienung in der Karte „Grafik“, über `POST /api/graphics` oder per OSC an `127.0.0.1:4211` (andere Adresse mit `serve --osc 0.0.0.0:4211`, etwa für Companion auf einem anderen Rechner):
-  - `/lzs/gfx/show s:grafik [s:JSON]` lädt und blendet ein
-  - `/lzs/gfx/next` und `/lzs/gfx/prev` schalten weiter und zurück
-  - `/lzs/gfx/update s:JSON` ändert den Inhalt
-  - `/lzs/gfx/stop` blendet aus, `/lzs/gfx/clear` entlädt
-  - `/lzs/gfx/custom s:id [s:JSON]` löst eine eigene Aktion der Grafik aus
+## Use cases
 
-  In Companion geht das mit dem Modul „Generic OSC“. Verbindet sich der Renderer neu, zeigt er die laufende Grafik wieder.
-- **Klare Sprache:** Eine zusätzliche Tonspur, in der DeepFilterNet3 Musik, Geräusch und Hall um einen einstellbaren Wert absenkt (Vorgabe −9 dB). Bei erkanntem Gesang wird nicht abgesenkt. Die Spur ist 30 ms verzögert und bleibt über die Zeitstempel lippensynchron; die Hauptspur bleibt unverändert. Messung: [docs/klare-sprache.md](docs/klare-sprache.md).
-- **Plugins je Tonspur, VST3, CLAP und am Mac Audio Units** (z. B. LZ Defeedback, Airwindows Consolidated als CLAP, Apples AU-Effekte): Das Plugin läuft in einem eigenen Hilfsprozess. Stürzt es ab oder antwortet es nicht innerhalb einer halben Blockdauer, geht der Ton unbearbeitet weiter, ohne Lücke und ohne Neustart des Kanals; der Hilfsprozess startet von selbst neu. Die Anzeige je Spur zeigt „aktiv“ oder „Bypass“. Gefunden werden die Plugins in den üblichen VST3- und CLAP-Ordnern und über die AU-Registrierung des Mac. CLAP läuft über `clack-host`; feste Parameterwerte stehen in der Kennung hinter dem Pfad, z. B. `…/Airwindows Consolidated.clap;Output Level=0`. Jedes wird beim ersten Mal in einem eigenen Prozess geprüft. Wer dabei abstürzt oder hängt, kommt auf eine Sperrliste. Das Ergebnis bleibt zwischengespeichert, „Plugins neu suchen“ prüft erneut.
-- **Gesicherte Übertragung wie bei Resi:** Der Encoder schickt kurze Segmente mit Prüfsumme an eine Empfangsstelle (dasselbe Programm in der Rolle „Empfangsstelle“) und puffert sie, bis sie quittiert sind. Die Empfangsstelle spielt mit fester Verzögerung (Vorgabe 90 s) an YouTube, Facebook, Twitch, Vimeo, RTMP, SRT oder UDP aus und zeigt die Sendung im Web-Player `/player` mit Mediathek, Kapiteln und Zuschauerzahlen. Standort-Decoder holen dort ab und laufen bei gleicher Verzögerung bildgleich. Gekoppelt wird mit einem Code statt mit Stream-Schlüsseln. Fällt das Netz kürzer aus als die Verzögerung, merkt niemand etwas. Details: [docs/gesicherte-uebertragung.md](docs/gesicherte-uebertragung.md).
-- **Halbbilder:** Eingänge mit Halbbildern werden aufgelöst (yadif, greedyh, linear oder weave für PsF), mit Halbbildrate (50i → 50p). Die Reihenfolge kommt aus der Quelle oder wird erzwungen (oberes/unteres zuerst), auch fälschlich progressiv gemeldete Quellen lassen sich auflösen. Ausgegeben werden wahlweise Halbbilder mit oberem (1080i, 576i) oder unterem Halbbild zuerst (480i, DV), kodiert mit x264. Der Decoder löst für das Fenster auf, an DeckLink gehen die Halbbilder unverändert.
-- **DVB-Untertitel im TS** (EN 300 743) zusätzlich zu CEA-608: derselbe Text als Bild gesetzt (`dvbsubenc`), eigene PID 0x60 (zweite Sprache 0x61) mit Sprachkennung im Subtitling-Descriptor, für IPTV- und Multicast-Empfänger. Läuft auf SRT/UDP/RTP mit, nicht über RTMP. Mit DVB-Untertiteln trägt das Bild fest PID 0x41 und die PCR.
-- **YouTube-Untertitel per HTTP POST** zusätzlich, falls YouTube die 608-Untertitel im Strom nicht zeigt: Live-Text und Spracherkennung gehen an die Ingest-URL aus dem YouTube-Studio, je Zeile ein POST mit fortlaufender `seq` und UTC-Zeitstempel, sonst alle 20 s ein Herzschlag. Die URL wird in der Oberfläche nicht angezeigt. YouTube zeigt die Zeilen nur mit 30 oder 60 s Stream-Verzögerung.
-- **Timecode und AFD als ST 2038:** Timecode (vom DeckLink-Eingang oder aus der Systemzeit) und AFD gehen je Bild als SMPTE-ST-2038-Pakete auf PID 0x62 in den TS. Encoder und Decoder zeigen Timecode und AFD in der Kopfzeile.
-- **SCTE-35-Werbemarken:** Mit eingeschalteter SCTE-35-PID (0x1F6) setzt `POST /api/scte35` einen Cue, etwa `{"kind":"out","duration_s":30,"preroll_ms":4000}` oder `{"kind":"in"}`. Der Splice-Punkt liegt nach dem Vorlauf (Vorgabe 4 s); mpegtsmux schreibt die passende PTS, der Encoder legt genau dort ein IDR-Bild.
-- **10 bit, 4:2:2 und HDR:** Farbformat 4:2:0 8 bit (Vorgabe), 4:2:0 10 bit oder 4:2:2 10 bit; Kennlinie SDR, PQ (HDR10) oder HLG mit BT.2020. H.265 kodiert VideoToolbox (4:2:2 10 bit über AYUV64) oder x265, H.264 mit 10 bit nur x264 – der wird dann automatisch gewählt. Die Kennlinie wird im Strom gekennzeichnet, nicht umgerechnet. DeckLink liefert dafür 10-bit-YUV.
-- **Mehrere Kanäle in einer Instanz:** Neben dem Hauptkanal laufen weitere Kanäle (Encoder oder Decoder, `channels` in der Konfiguration), jeder als eigener Prozess unter eigenem Aufpasser. Stürzt einer ab, startet nur er neu. Karte „Weitere Kanäle“ und API: `GET /api/channels`, `POST /api/channels/<n>/start|stop`, `GET /api/channels/<n>/preview.jpg` (`n` ab 0).
-- **Eigener TS-Multiplexer** (`lztsmux`, Vorgabe): schreibt jedes Bild sofort statt auf den Ton zu warten, PCR aus der Pipeline-Uhr, Puffer PCR → PTS selbst gelernt (`ts.delay_ms` legt ihn fest). Spart gegenüber `mpegtsmux` 60–75 ms bei SRT 40 ms. SCTE-35, ST 2038 und DVB-Untertitel kann nur `mpegtsmux`; damit wird er automatisch genommen, `ts.muxer` wählt fest. Geprüft nach TR 101 290 Prio 1/2 und mit TSDuck ([Messung](docs/vergleich-hardware-latenz.md#51-gemessen-aufgeschlüsselt-m)).
-- **Broadcast-TS:** Auf Wunsch konstante TS-Rate mit Nullpaketen (`ts.cbr_kbps`). Der eigene Mux taktet dann Paket für Paket, PCR exakt aus der Sendeposition, Tonpakete nach dem T-STD-Transportpuffer; mit `mpegtsmux` sendet `ts.pace` im Takt der PCR. Ist die Rate knapper als Bild + Ton + 15 %, erscheint ein Hinweis.
-- **Mehrere Ausgänge** aus demselben Strom: weitere SRT-Ziele (auch Rendezvous), TS über UDP/RTP (auch Multicast), RIST, dazu RTMP.
-- **Redundanz und FEC:** Ein RIST-Ausgang sendet jedes Paket über mehrere Wege (zwei Netze, zwei Leitungen); der Decoder mit Quelle „RIST“ führt sie zusammen. Fällt ein Weg aus, läuft das Bild ohne Lücke weiter. SRT kann zusätzlich FEC (libsrt-Paketfilter, z. B. `fec,cols:10,rows:5`, auf beiden Seiten gleich). SRT-Gruppen (Socket Groups) gibt es nicht: das libsrt dieser Installation ist ohne Bonding gebaut.
-- **Aufnahme parallel** zum Stream: TS oder fragmentiertes MP4, Segmente, alle Tonspuren. Mit Untertiteln liegen neben jedem Segment `.srt` und `.vtt`, deren Zeiten aus dem gesendeten 608-Strom stammen. Eine zweite Untertitelsprache liegt auf CC3. Mit Spracherkennung übersetzt Whisper ins Englische, bei Live-Text kommt sie aus einem eigenen Eingabefeld. Der Decoder wählt CC1 oder CC3 ([Messung](docs/untertitel-messung.md)). Aufnahmen-Liste mit Download; älteste löschen, wenn die Platte voll wird.
-- **Upload fertiger Segmente** zu WebDAV, S3 oder SFTP, samt `.srt`/`.vtt`: Bandbreite in kbit/s begrenzbar (Token-Bucket für alle Uploads zusammen), Warteschlange auf Platte, nach einem Abbruch neuer Versuch mit wachsender Pause (5 s bis 10 min). WebDAV und S3 laden dann vollständig neu, SFTP setzt per `reput` fort. Auf Wunsch wird lokal gelöscht, sobald alle Ziele die Datei haben. S3 signiert selbst (SigV4, Nutzlast unsigniert) und nimmt höchstens 5 GB je Datei. Passwörter und Secret Keys liegen nur in `upload.json` (Rechte 0600) und kommen nie über API, Oberfläche, Diagnose oder Export zurück.
-- **Verwaltung:**
-  - Profile (mitgelieferte und eigene)
-  - Zeitplan: wöchentlich oder einmalig, mit Profilwahl
-  - Alarme mit Schwellen, per Mail (SMTP) mit Entwarnung und Testmail
-  - Messwerte für Prometheus (`/metrics`) und Influx (Push)
-  - Standbilder hochladen
-  - Statistik über 24 h, Bericht als CSV
-  - Systemlast mit GPU (Mac über ioreg, NVIDIA über nvidia-smi), Alarme für Bildrate und Formatwechsel am Eingang
-  - Diagnose-Paket und Kanal-Export/-Import als Datei
-  - Benutzer mit Rollen (Verwalten/Bedienen/Ansehen)
-  - HTTPS mit selbst signiertem oder eigenem Zertifikat (PEM), TLS 1.2/1.3
-  - Beschnitt
-- **Schalter live:** Untertitel, Klare Sprache, Lautheitsregelung samt Profil, Plugin-Umgehung und Grafik lassen sich während der Sendung umschalten, ohne dass der Kanal neu startet. Das geht in der Karte „Schalter“, über `/api/control` oder per OSC.
-- **Companion:** Das private Modul [companion-module-lz-streamer](https://github.com/larszu/companion-module-lz-streamer) schaltet alle Schalter, schickt Live-Untertitel und Grafikbefehle, startet und stoppt den Kanal, erzwingt Keyframes und setzt SCTE-35-Marken, wahlweise über REST oder OSC. Rückmeldungen und Variablen liest es aus `/api/state`. Mit Companion 5.1.3 ist jede Aktion einmal über beide Wege geschaltet und in `/api/state` geprüft.
-- **Keine Pflichtfelder:** Ein leerer Start ergibt einen SRT-Listener auf Port 9000 mit Testbild. Fehlt etwas, erscheint ein Hinweis, gesperrt wird nichts.
+- **Live events and production:** Send a program feed from a vision mixer to streaming platforms while recording and distributing it to remote locations.
+- **Broadcast contribution:** Transport low-latency video over SRT or RIST and receive it at a remote production facility.
+- **Churches and multi-site events:** Deliver buffered video to multiple locations, with local playback and configurable delay.
+- **IP video infrastructure:** Transcode or forward incoming network streams to additional transport destinations, including multicast.
+- **Streaming and accessibility:** Deliver horizontal and vertical streams, live captions, translated subtitles and alternative audio mixes.
 
-## HLS und ABR-Leiter
+## Architecture and workflows
 
-- HLS als MPEG-TS (Vorgabe) oder CMAF unter `/hls/index.m3u8`, alle Tonspuren als wählbare Sprachen, Untertitel als CEA-608 (CC1/CC3) und als WebVTT-Rendition je Sprache.
-- DASH bei CMAF unter `/hls/index.mpd`: dieselben Segmente, Bildstufen als Representations eines AdaptationSets, je Tonspur ein AdaptationSet mit Sprachkennung.
-- ABR-Leiter: weitere Bildstufen mit eigenem Encoder (Vorschlag 1080p → 720p/480p, 2160p → 1080p/720p, frei wählbar). Die Keyframes aller Stufen liegen auf denselben Bildern, Segmente sind darum umschaltbar.
-- Hochladen per HTTP PUT an ein Ziel (Segmente vor der Playlist, mit Wiederholung, wahlweise Löschen per DELETE).
-- Nach einem Kanal-Neustart läuft die Playlist mit `#EXT-X-DISCONTINUITY` weiter, laufende Player bleiben dran.
-- Testwiedergabe unter `/hls-test` mit Stufen-, Ton- und Untertitelwahl; Prüfung in Chrome: `node scripts/hls/wiedergabe-pruefen.mjs http://127.0.0.1:<Port>/hls-test --neustart`.
-- Last und Grenzen: [docs/abr-leiter.md](docs/abr-leiter.md).
+LZ Streamer is not limited to one channel. One instance can run multiple encoder and decoder channels, each in its own supervised process. Each encoder can also distribute its stream to multiple outputs. The practical channel count is determined by available CPU, GPU, encoder sessions, capture devices, network bandwidth and disk throughput.
 
-## Gemessen (MacBook Pro M1 Pro, 05.11.2026)
+```text
+SDI / HDMI / USB / File / IP
+              |
+              v
+       Independent channel
+  Input monitoring + standby source
+              |
+  Video processing + audio + graphics
+              |
+       Hardware / software encoder
+              |
+    +---------+----------+-----------+
+    |         |          |           |
+ SRT/RIST   UDP/RTP    RTMP(S)   HLS/DASH
+    |                                |
+ Remote decoder                 Web playback
+ SDI / window                   and distribution
 
-`lz-streamer latenz` misst ohne Kamera. Encoder und Decoder laufen im selben Prozess, über SRT auf 127.0.0.1. Das Testbild springt von Schwarz auf Weiß, und die Zeit läuft, bis der Decoder-Ausgang hell wird. Nicht enthalten sind Kamera, Capture, Netz und Bildschirm.
-
-| Weg | SRT-Latenz | Median (7 Runden) |
-|---|---|---|
-| H.264 VideoToolbox → avdec_h264, eigener Mux (18.11.) | 120 ms | 194–197 ms |
-| H.264 VideoToolbox → avdec_h264, eigener Mux (18.11.) | 40 ms | 113–116 ms |
-| H.265 VideoToolbox → avdec_h265 | 120 ms | 220 ms |
-| H.265 VideoToolbox → vtdec_hw (Voreinstellung für H.265) | 120 ms | 549 ms |
-
-`latenz` schlüsselt zusätzlich nach Stationen auf (Quelle, Encode, Parser+Mux, SRT+Demux+Decode, Ausgabe), zählt zu spät gezeigte Bilder und misst beim Zeigen. Mit SRT 40 ms, Demux 0 und Reserve 20 sind es mit dem eigenen Mux 113–116 ms, mit `mpegtsmux` 176–193 ms (`--mux mpegtsmux`). Weitere Dokumente:
-
-| Thema | Dokument |
-|---|---|
-| Vergleich mit Lynx, AJA, Haivision und Matrox, Hardware-Empfehlung, Latenz-Rechenmodell | [docs/vergleich-hardware-latenz.md](docs/vergleich-hardware-latenz.md) |
-| Funktionsparität mit dem Vorbild | [docs/funktionsparitaet-kb.md](docs/funktionsparitaet-kb.md) |
-| Messung des Hochskalierens (Zeit, Last, VMAF/PSNR) | [docs/skalierung.md](docs/skalierung.md) |
-| Hardware-Skalierer und Plattformen | [docs/recherche-hardware-scaler.md](docs/recherche-hardware-scaler.md) |
-
-Unterwegs gefunden und behoben:
-
-- `srtsrc` meldet die SRT-Latenz als Pipeline-Latenz, obwohl die Pakete erst nach Ablauf dieses Puffers ankommen. Die Latenz kam dadurch am Ausgang doppelt dazu. Ausgeglichen wird das mit `ts-offset` und einer festen Pipeline-Latenz: 456 statt 227 ms.
-- `vtdec_hw` hält Bilder zurück. Bei H.264 bringt das rund +100 ms, bei H.265 rund +330 ms. Für H.264 dekodiert deshalb libav im Slice-Threading.
-- H.265 in UHD schafft libav am Mac nicht in Echtzeit (8–12 fps bei 2160p25). Für H.265 bleibt darum die Hardware die Voreinstellung.
-- Dynamisch angehängte Decoder-Senken brauchen `async=false`. Sonst blockiert die Ton-Senke im Preroll, und der Decoder steht still (Deadlock).
-
-## Herunterladen
-
-Fertige Pakete stehen unter [Releases](../../releases):
-Die ausführbare Datei enthält die Weboberfläche. Ohne Argumente öffnet sich die GUI im Standardbrowser auf dem lokalen Rechner. Mit `serve` bleibt der Browser geschlossen. GStreamer muss auf dem Zielrechner installiert sein.
-
-- **macOS (Apple Silicon)** – `lz-streamer-macos-arm64.zip` entpacken und „LZ Streamer.app“ öffnen. Ein erneuter Doppelklick öffnet die Oberfläche wieder. Über „LZ Streamer“ in der Menüleiste lässt sich der Dienst beenden. Ist eine andere Kopie aktiv, kann der Starter sie öffnen oder nach Bestätigung regulär beenden und zur neuen Version wechseln. Voraussetzung ist `brew install gstreamer`. Die App ist lokal signiert und nicht notarisiert.
-- **Windows (x64)** – ZIP entpacken und `lz-streamer.exe` starten. Zuvor GStreamer MSVC 64 Bit mit „Complete“ installieren und den bin-Ordner in den PATH aufnehmen.
-- **Linux (x86_64)** – `lz-streamer-linux-x86_64.tar.gz` entpacken und `./lz-streamer` starten. Für den Browserstart wird `xdg-open` benötigt. Die GStreamer-Pakete stehen unten.
-
-Das Schließen des Browser-Tabs lässt den Dienst weiterlaufen. Im Terminal beendet Strg+C den Dienst. Die Installer im [Release](https://github.com/larszu/lz-streamer/releases/latest) sind PKG für macOS arm64, Setup-EXE für Windows x64 und DEB für Ubuntu 24.04 amd64. Für macOS und Windows muss GStreamer installiert sein. Unter Ubuntu installiert `sudo apt install ./lz-streamer-0.5.0-linux-amd64.deb` die Systemabhängigkeiten und zwei mitgelieferte GStreamer-Plugins.
-
-Der Workflow „Desktop“ baut aus einem v-Tag oder der in `packaging/release-version` genannten Version. Eine Änderung dieser Datei auf main oder ein manueller Start auf main veröffentlicht einen neuen Release, sobald alle Installer erfolgreich gebaut wurden. Für einen neuen Release auch `packaging/RELEASE.md` aktualisieren. Lokal auf dem Mac mit `cargo build --locked --release && packaging/macos.sh` bauen. Der separate manuelle Workflow „Release Windows“ lädt das Windows-Paket für einen angegebenen Release-Tag hoch.
-
-## Schnellstart
-
-1. Die Bildquelle unter der Vorschau wählen. Die Vorschau läuft bereits vor der Sendung, ohne Tonaufnahme oder Stream-Ausgabe. Sie gibt die Quelle beim Sendestart und einige Sekunden nach dem letzten Abruf frei. „Automatisch“ nutzt DeckLink oder ein Testbild mit Prüfton. USB-Kameras separat auswählen.
-2. Unter „Preset“ zwischen lokalem Test, YouTube, Twitch, Facebook, Vimeo und einem eigenen RTMP(S)-Ziel wählen. Ohne gespeichertes Ziel startet die Einrichtung mit „Lokaler Test“. Er prüft die Encoder und den FLV-Multiplexer ohne Upload. „Test stoppen“ gibt die Einstellungen wieder frei.
-3. Für eine Sendung die Stream-URL prüfen, den Stream-Key separat einfügen, die Qualität wählen und „Stream starten“ drücken. Die Konfiguration wird lokal gespeichert. Das Preset verwendet standardmäßig H.264, AAC und zwei Sekunden Keyframe-Abstand. Es deaktiviert den Haupt-SRT-Ausgang und weitere Streaming-Ziele des Hauptkanals. Für SRT, zusätzliche Ziele, Grafiken und Tonmatrix „Erweitert“ öffnen.
-4. Den Status beim Anbieter prüfen. „Sendet“ bezeichnet den RTMP-Datentransfer. Die Veröffentlichung kann noch einen Klick im Studio erfordern.
-
-Die lokale Konfiguration und ein vollständiger Konfigurationsexport enthalten Schlüssel im Klartext. Die Oberfläche erhält beim Abruf der Einstellungen maskierte RTMP-Schlüssel.
-
-## 4K, Upload und Empfang prüfen
-
-- Für YouTube und den lokalen Test stehen 2160p25/30/50/60 bereit. HD wird automatisch mit Lanczos skaliert. Das erzeugt keine zusätzlichen Bilddetails. YouTube verwendet für 4K normale Latenz.
-- Die Werte folgen den [YouTube-Empfehlungen](https://support.google.com/youtube/answer/2853702?hl=de). Für 25 und 50 fps nehmen wir die entsprechenden 30- und 60-fps-Werte. Bei UHD sind das 42 bzw. 50 Mbit/s für H.264 und 30 bzw. 35 Mbit/s für HEVC und AV1. Am besten zuerst eine lokale Probe mit Bewegung und Ton machen und die tatsächlich erreichte Bildrate prüfen.
-- Optional den verfügbaren Upload eintragen. „Upload testen“ sendet auf Klick dreimal 4 MB synthetische Daten vom Browser an Cloudflare. Bei Fernbedienung den Upload des Senderechners manuell eintragen. Die Messung schätzt die Geschwindigkeit zu Cloudflare, der Weg zu YouTube kann abweichen. 25 % Reserve, AAC und ggf. der zweite Stream werden vor dem Start berücksichtigt. Bei zu wenig Bandbreite eine kleinere Auflösung wählen. Die Bitrate wird während der Sendung nicht automatisch verändert.
-- „Key gespeichert“ bedeutet, dass der Server beim nächsten Start den vollständigen lokalen Schlüssel wieder einsetzt. „Ändern“ ersetzt ihn beim nächsten Start. Bei ausbleibendem Empfang den Key des gewählten Events in YouTube Studio prüfen. Die Anzeige nennt gesendete und vom RTMP-Server quittierte Bytes. Nicht jede Gegenstelle sendet Quittungen. Nach 15 Sekunden ohne ausgehende Daten wird die Verbindung neu aufgebaut. Nur die Vorschau in Studio bestätigt, dass YouTube das Bild verarbeitet.
-- HEVC braucht GStreamers `eflvmux`. AV1 verwendet einen eigenen Enhanced-FLV-Ausgang für Main, SDR, 8 Bit ohne B-Frames. Im AV1-Schnellstart entfallen TS, eingebettete Untertitel und Aufnahme. Beide Codecs benötigen am Ziel Enhanced RTMP. Hardware je nach Gerät und installierten Plugins (Apple VideoToolbox für H.264/HEVC, NVIDIA NVENC, AMD AMF, Intel Quick Sync und VA-API), andernfalls Software. AV1-Software-Encoding kann bei UHD zu langsam sein.
-
-## YouTube gleichzeitig in 16:9 und 9:16
-
-1. Im [YouTube Live Control Room](https://support.google.com/youtube/answer/2474026) für Hochformat „Encoder“ wählen und einen zweiten eigenen Stream-Key zuweisen. Bei automatischem Zuschnitt durch YouTube genügt der horizontale Stream.
-2. Im Schnellstart „YouTube Live“ wählen und den ersten Key einfügen. „Auch im Hochformat senden“ aktivieren und den zweiten Key einfügen.
-3. „Bewegung automatisch folgen“ verschiebt den Ausschnitt horizontal, hält bei Ruhe und ignoriert großflächige Bildwechsel. Der Rahmen in der Vorschau zeigt vor dem Start die Mitte und während der Sendung die zuletzt gemeldete Position. Eine manuelle Mitte ist unter „Erweitert“ möglich. **Änderungen an den Encoder-Einstellungen starten den laufenden Kanal neu.**
-4. Beide Vorschauen in Studio prüfen. Die zweite Pipeline beschneidet das Programm inklusive eingebrannter Grafiken auf 1080 × 1920 bei UHD, sonst 720 × 1280. Sie nutzt einen eigenen Bitratengrenzwert, denselben Encoder-Typ und die erste AAC-Spur, falls aktiv. Zusätzliche Encoder-Kapazität und Upload-Bandbreite einplanen. Beide RTMP-Verbindungen versuchen getrennt einen Neustart.
-
-Das Tracking wertet Helligkeitsänderungen aus. Es erkennt keine Gesichter oder Personenidentitäten. Bei Kameraschwenks, animierten Grafiken oder mehreren bewegten Motiven kann der Ausschnitt wechseln. Für ein festes Rednerpult empfiehlt sich eine manuelle Mitte. Der zweite Ausgang gilt für den direkten Encoder, nicht für das Durchreichen oder die Empfangsstelle.
-
-## Starten
-
-```bash
-# Abhängigkeiten (macOS)
-brew install rust gstreamer          # enthält gst-plugins-base/good/bad/ugly, libav, rs (fallbackswitch), srt
-# Linux (Debian/Ubuntu)
-sudo apt install cargo libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev xdg-utils gstreamer1.0-plugins-{base,good,bad,ugly} \
-  gstreamer1.0-libav gstreamer1.0-plugins-rs   # fallbackswitch steckt in gst-plugins-rs
-
-cargo build --release
-./target/release/lz-streamer info          # was ist da: Encoder, DeckLink, fehlende Bausteine
-./target/release/lz-streamer               # Oberfläche auf http://127.0.0.1:4200
-./target/release/lz-streamer serve --bind 0.0.0.0 --autostart   # im Netz erreichbar, Kanal sofort an
-./target/release/lz-streamer serve --bind 0.0.0.0 --https       # über HTTPS (auch in der Verwaltung einstellbar)
-./target/release/lz-streamer latenz [--h265] [--srt-latency 40] [--decoder avdec_h265] [--demux 0] [--reserve 20] [--mux lz|mpegtsmux] [--mux-verzug 90]
+ Optional: local recording and segment upload
 ```
 
-- **Port 4200.** 4181–4198 belegt die AV-Suite, 4199 belegt `lz-nvx-toolbox`.
-- Die Konfiguration liegt unter `~/Library/Application Support/lz-streamer/config.json` (Linux: `~/.config/lz-streamer/`). Dort stehen auch SRT-Passwort und RTMP-Key im Klartext; sie gelangen nie ins Repo.
-- Encoder und Decoder auf einem Rechner: zwei Instanzen mit `--port` und `--config` trennen.
-- **HTTPS:** Beim ersten Start mit HTTPS entsteht ein selbst signiertes Zertifikat (CN = Rechnername, SANs = Rechnername, `localhost`, eigene IPv4-Adressen, 790 Tage gültig) unter `tls/` neben der Konfiguration. Fehlt später eine Adresse, wird es neu erzeugt. Ein eigenes Zertifikat (PEM mit Kette und Schlüssel) lässt sich in der Verwaltung einspielen und gilt sofort. HTTPS und Klartext teilen sich den Port: Klartext von außen bekommt eine Weiterleitung auf `https://`, Klartext von 127.0.0.1 wird weiter bedient (Grafik-Renderer, lokale Werkzeuge). Die Prüfung „nur lokal“ sieht die echte Gegenstelle.
+| Operating mode | Signal path |
+| --- | --- |
+| Encoder | Capture or network input → processing → encoding → one or more outputs |
+| Decoder | Network input → decoding → DeckLink output or local preview window |
+| Transcoder | Network input → decode → process → re-encode |
+| Transport gateway | Supported incoming TS → TS outputs without re-encoding |
+| Resilient contribution | Encoder → acknowledged, buffered segments → receiver → distribution |
 
-**DeckLink/UltraStudio am Mac:** Blackmagic Desktop Video installieren und die Treibererweiterung freigeben (Systemeinstellungen → Anmeldeobjekte & Erweiterungen). Ohne angestecktes Gerät meldet `lz-streamer info` keine DeckLink-Geräte, und „Automatisch“ nimmt das Testbild. Nach dem Anstecken in der Oberfläche neu laden (`POST /api/devices/refresh`) oder den Dienst neu starten. Ein UltraStudio Recorder 3G nimmt höchstens 1080p (3G-SDI). Für 12G/2160p braucht es z. B. ein UltraStudio 4K Mini oder eine DeckLink-4K/8K-Karte; der Weg über `decklinkvideosrc mode=auto` bleibt derselbe.
+The transport gateway bypasses video processing, standby substitution and RTMP output. In direct encoding mode, RTMP runs in a separate branch so that an RTMP connection failure does not interrupt an active SRT output.
 
-## Tests
+## Video and broadcast transport
+
+### Capture and processing
+
+- DeckLink/UltraStudio SDI or HDMI capture with input format detection; install Blackmagic Desktop Video and enable its driver where required.
+- USB/UVC capture up to 1080p60, using the default audio input; no SDI ancillary data via UVC.
+- Files, test patterns with test tone, SRT, UDP, RTP (including multicast) and RTMP network input.
+- Interlaced input processing with yadif, greedyh, linear or weave for PsF, automatic or manual field order, and optional interlaced output via x264.
+- Lanczos scaling from HD to UHD, cropping and format conversion. Upscaling does not create additional source detail.
+- H.264/H.265 encoding, with selectable 8-bit/10-bit and 4:2:0/4:2:2 configurations where supported. PQ (HDR10) and HLG/BT.2020 signaling is available; signaling is not automatic HDR conversion or tone mapping.
+
+### Hardware acceleration
+
+| Platform / hardware | Encoder options |
+| --- | --- |
+| Apple Silicon | VideoToolbox for H.264 and HEVC |
+| NVIDIA | NVENC, depending on GPU, driver and GStreamer plugins |
+| Intel | Quick Sync and VA-API, depending on platform |
+| AMD | AMF where available |
+| CPU fallback | x264/x265; AV1 options depend on available plugins |
+
+The encoder detects available backends and can fall back if a hardware encoder fails to open. Use the local test before a live production to verify the actual frame rate and system load. Experimental AV1 uses Enhanced FLV/RTMP and currently excludes TS output, embedded captions and recording in the AV1 quick-start workflow.
+
+### Transport and redundancy
+
+| Protocol | Implementation |
+| --- | --- |
+| SRT | Caller/listener; rendezvous for supported routes, latency, stream ID, AES and optional packet-filter FEC |
+| RIST | Redundant network paths and receiver-side packet merging |
+| UDP / RTP | MPEG-TS transport, including multicast |
+| RTMP / RTMPS | H.264/AAC; HEVC via `eflvmux`; experimental AV1 via Enhanced RTMP on compatible destinations |
+| HLS | MPEG-TS or CMAF, aligned adaptive bitrate renditions, multilingual audio and captions |
+| DASH | CMAF-based manifests and representations |
+| Buffered delivery | Acknowledged segments, receiver-side delayed playback and distribution |
+
+The custom `lztsmux` MPEG-TS multiplexer is designed to minimize latency and supports constant-rate TS output, PCR pacing and null packets. Standard `mpegtsmux` is selected for features requiring its ancillary-data support.
+
+Broadcast metadata includes SMPTE ST 2038 timecode/AFD, SCTE-35 cue insertion with aligned IDR frames and DVB subtitles. Full SRT socket-group bonding, SMPTE 2022-7 and further external IRD validation remain development items.
+
+### Resilient operation
+
+Each channel is supervised independently. A missing input can trigger a standby picture with silent audio (default timeout: 500 ms), while the output pipeline remains running. The original source is restored when it returns. A stalled or crashed channel process is restarted automatically with backoff.
+
+The optional buffered contribution workflow sends checksummed segments to a receiver, retains them until acknowledged, and plays them out after a configurable delay (default: 90 seconds). It can bridge network interruptions within the available buffer and recovery capacity; it is not a guarantee against every outage.
+
+The receiver can distribute to streaming platforms, SRT, UDP and an integrated web player at `/player`, including a media library, chapters and viewer counts. Remote site decoders can use a common playback delay.
+
+See [resilient delivery documentation](docs/gesicherte-uebertragung.md).
+
+## Live streaming
+
+The quick-start interface provides presets for YouTube, Twitch, Facebook, Vimeo and custom RTMP(S) destinations, plus a local test mode. YouTube presets offer 2160p25/30/50/60, with recommended bitrate settings and a default two-second keyframe interval.
+
+Upload bandwidth can be entered manually or estimated using a browser-based test (12 MB of synthetic data sent to Cloudflare). The estimate reserves 25% bandwidth and accounts for audio and a second stream. When using remote management, measure or enter the bandwidth of the actual encoder host. Bitrate is currently not adapted automatically during a broadcast.
+
+Local status and RTMP acknowledgements help diagnose the connection, but only the destination's own preview confirms that video is being processed.
+
+### Simultaneous horizontal and vertical streaming
+
+LZ Streamer can send a separate 9:16 output alongside the horizontal program feed:
+
+| Horizontal program | Vertical output |
+| --- | --- |
+| HD | 720 × 1280 |
+| UHD | 1080 × 1920 |
+
+The second stream has an independent bitrate limit and reconnect path. Crop position can be fixed manually or follow motion automatically. Motion tracking uses brightness changes, not face recognition; camera movements, animated graphics and multiple moving subjects may affect framing.
+
+1. In YouTube Live Control Room, choose encoder-based vertical streaming and obtain the second stream key, if available for the account.
+2. Select YouTube in LZ Streamer, enter the primary key and enable the vertical stream with its separate key.
+3. Set framing and quality; verify sufficient encoder capacity and upload bandwidth.
+4. Check both previews in YouTube Studio before going live.
+
+This feature applies to the direct encoder, not TS passthrough or buffered receiver output. Changing encoder settings currently restarts the running channel; avoid such changes during a live program.
+
+### YouTube integration status
+
+| Implemented / documented | Planned or awaiting validation |
+| --- | --- |
+| Manual stream-key workflow and platform presets | [OAuth account connection and channel selection](https://github.com/larszu/lz-streamer/issues/101) |
+| Horizontal and vertical RTMP(S) output | [Event management through the Live Streaming API](https://github.com/larszu/lz-streamer/issues/102) |
+| Local encoder status and RTMP acknowledgements | [YouTube Stream Health API](https://github.com/larszu/lz-streamer/issues/103) |
+| HEVC Enhanced RTMP; experimental AV1 | [YouTube-specific HEVC/AV1 interoperability](https://github.com/larszu/lz-streamer/issues/114) |
+| Generic HLS output and HDR signaling | [YouTube HLS ingest](https://github.com/larszu/lz-streamer/issues/113) and [HDR end-to-end testing](https://github.com/larszu/lz-streamer/issues/115) |
+| Local reconnect and standby | [Primary/backup YouTube ingest](https://github.com/larszu/lz-streamer/issues/105) |
+
+Direct YouTube SRT ingest depends on official access and remains a [feasibility task](https://github.com/larszu/lz-streamer/issues/106). The [certification test matrix](https://github.com/larszu/lz-streamer/issues/122) and [partner application](https://github.com/larszu/lz-streamer/issues/123) track future work. No official YouTube endorsement is claimed.
+
+## Audio, accessibility and graphics
+
+- Route 2/8/16 embedded SDI channels to up to eight output audio tracks, with mono/stereo/downmix, gain, mute, metering and ISO 639 language labels in TS.
+- Apply loudness management and true-peak limiting. Optional DeepFilterNet3 speech enhancement creates an additional track, with configurable attenuation of background music/noise and documented 30 ms processing delay; the main track remains unchanged.
+- Host VST3, CLAP and macOS Audio Units per track in isolated helper processes. A failed plugin is bypassed while its helper restarts; incompatible plugins can be blocklisted during scanning.
+- Use manual live text or local Whisper-based transcription, including English translation as a second caption language.
+- Deliver CEA-608 (CC1/CC3), DVB subtitles in TS, WebVTT/SRT recording sidecars and HLS WebVTT renditions. YouTube captions can be sent separately via its HTTP POST ingest URL. Full SDI CEA-608/708 interoperability remains subject to hardware testing.
+- Integrate OGraf graphics such as lower thirds, lyrics and titles through the graphics renderer. Control graphics and selected audio/caption functions live over REST or OSC without restarting the channel.
+
+See [speech enhancement](docs/klare-sprache.md) and [caption measurements](docs/untertitel-messung.md). The [Companion module](https://github.com/larszu/companion-module-lz-streamer) is currently private; Generic OSC can be used without access to it.
+
+## Recording and distribution
+
+- Record simultaneously to segmented MPEG-TS or fragmented MP4, including multiple audio tracks and caption sidecars where supported.
+- Browse and download recordings; optionally remove the oldest files when disk space runs low.
+- Upload completed segments to S3, SFTP or WebDAV through a persistent queue with bandwidth limiting, retry/backoff and optional deletion after successful delivery.
+- Provide HLS/DASH playback with multiple synchronized video renditions, selectable audio languages and captions. Generic HLS uploads use HTTP PUT; the YouTube-specific ingest implementation is tracked separately.
+- HLS playlists mark discontinuities following a channel restart. Local test playback: `/hls-test`.
+
+Endpoints: `/hls/index.m3u8` (HLS) and `/hls/index.mpd` (DASH with CMAF).
+
+See [ABR ladder and performance](docs/abr-leiter.md).
+
+## Installation
+
+Download the appropriate package from [GitHub Releases](https://github.com/larszu/lz-streamer/releases/latest).
+
+| Operating system | Package | Requirements |
+| --- | --- | --- |
+| macOS (Apple Silicon) | PKG / application ZIP | Homebrew GStreamer: `brew install gstreamer`. App and installer are not notarized yet. |
+| Windows (x64) | Setup EXE / ZIP | [GStreamer MSVC 64-bit](https://gstreamer.freedesktop.org/download/) with complete plugins and its bin directory on PATH |
+| Ubuntu 24.04 (amd64) | DEB / TAR.GZ | DEB installs the declared system dependencies; archive requires GStreamer and browser-launch support as needed |
+
+For Ubuntu, use the actual filename of the downloaded package:
 
 ```bash
+sudo apt install ./lz-streamer-0.5.0-linux-amd64.deb
+```
+
+The embedded interface opens in the default browser. Closing the browser does not stop streaming. Stop active streams and recordings before upgrading. The macOS menu bar or terminal Ctrl+C can stop the service.
+
+### Quick start
+
+1. Launch LZ Streamer and open [http://127.0.0.1:4200](http://127.0.0.1:4200) if the browser does not open automatically.
+2. Select your source. Automatic source selection prefers detected DeckLink hardware, otherwise a test signal.
+3. Choose the local test preset to validate capture, encoder, preview and frame rate without uploading video.
+4. Select a streaming destination, enter its stream URL/key and choose quality. For SRT, additional outputs, audio routing or broadcast settings, use the advanced controls.
+5. Start the stream and confirm reception on the destination. Going live may require an additional action in the platform's studio.
+6. Add additional channels from the channel controls if needed.
+
+For a new DeckLink device, refresh the device list or restart the service. An UltraStudio Recorder 3G is not a 12G/UHD capture device; use suitable hardware for UHD.
+
+## Monitoring and remote control
+
+The integrated web UI provides live previews, source status, encoder backend, frame rate, bitrate, SRT RTT/loss/retransmission, process uptime, restart counters, audio metrics, resource usage and event history.
+
+Management includes saved profiles, one-time and weekly scheduling, email alarms, CSV reports, diagnostic downloads, role-based access, TLS 1.2/1.3 and custom certificates.
+
+- Prometheus: `GET /metrics` with `lzs_` metrics, including data rates in bytes/s (multiply by 8 for bits/s).
+- InfluxDB: configurable line-protocol push using measurement `lz_streamer`.
+- SMTP: alarm notifications, recovery messages and test mail.
+- OSC: default local graphics/control endpoint on UDP port 4211.
+
+### REST API
+
+The following is a reference to the documented endpoints, not a versioned external API contract.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/state` | Configuration, capabilities, signal and operational status |
+| `GET/PUT /api/config` | Read/update configuration; changes can restart the running channel |
+| `POST /api/start`, `/api/stop` | Start/stop main channel |
+| `GET /api/channels` | List additional channels |
+| `POST /api/channels/<n>/start`, `/stop` | Start/stop individual channel |
+| `GET /api/channels/<n>/preview.jpg` | Channel preview, zero-based index |
+| `GET /api/preview.jpg` | Main preview |
+| `POST /api/signal`, `/api/keyframe` | Simulate signal loss / request keyframe |
+| `POST /api/devices/refresh` | Refresh capture devices |
+| `GET/POST /api/presets` | Profiles; load/delete by name |
+| `GET/PUT /api/settings` | Scheduling, alarms, retention and monitoring |
+| `GET /api/alarms`, `/api/stats?minutes=`, `/api/system`, `/api/report.csv` | Health and reporting |
+| `POST /api/mail/test` | Test alarm email |
+| `GET /api/diagnose.json`, `/api/config/export` | Redacted diagnostics / full configuration export |
+| `GET/POST /api/standby` | Standby images |
+| `GET /api/recordings` | Recordings; download/delete/upload actions |
+| `GET/PUT /api/uploads` | Upload destinations; retry/clear queue actions |
+| `GET /api/plugins`, `POST /api/plugins/scan` | Audio plugin management |
+| `GET/POST /api/control` | Live switchable properties |
+| `GET/POST /api/graphics` | Graphics state and commands |
+| `POST /api/scte35` | Insert SCTE-35 cue |
+| `GET/POST /api/tls` | Certificate management |
+| `POST /api/login`, `/api/logout`, `GET /api/me`, `GET/POST /api/users` | Authentication and user roles |
+
+Example live control body:
+
+```json
+{"path":"captions.enabled","value":false}
+```
+
+OGraf OSC commands: `/lzs/gfx/show`, `/next`, `/prev`, `/update`, `/stop`, `/clear`, `/custom` (all under `/lzs/gfx`). Property control uses `/lzs/set/<path>`. See [control definitions](src/control.rs).
+
+### Security and operational notes
+
+- The web interface is open until users are configured; the first user becomes administrator. Configure authentication before exposing the service to other hosts.
+- Stream keys and SRT passwords currently reside in local configuration in plaintext; full configuration exports can contain secrets. Never share them or commit them to Git. The UI masks RTMP keys and diagnostic exports are redacted. Secure storage improvements are tracked in [#107](https://github.com/larszu/lz-streamer/issues/107).
+- TLS supports generated self-signed certificates or custom PEM certificates. Use trusted certificates and restrict network access for remote operation.
+- Keep production endpoints on trusted networks; do not expose unauthenticated services to the public internet.
+
+## Performance and validation
+
+Documented loopback measurements on a MacBook Pro M1 Pro (November 2026):
+
+| Codec / path | Configured SRT latency | Median measured latency |
+| --- | ---: | ---: |
+| H.264 VideoToolbox → avdec_h264, custom mux | 40 ms | 113–116 ms |
+| H.264 VideoToolbox → avdec_h264, custom mux | 120 ms | 194–197 ms |
+| HEVC VideoToolbox → avdec_h265 | 120 ms | 220 ms |
+| HEVC VideoToolbox → vtdec_hw | 120 ms | 549 ms |
+
+These are seven-run median measurements using a synthetic black-to-white transition, local encoding and decoding, and loopback SRT. Camera, capture hardware, external network and display latency are excluded. They are not guaranteed real-world glass-to-glass latency.
+
+With a 40 ms SRT setting, the custom mux measured 113–116 ms versus 176–193 ms with standard `mpegtsmux`. The documented multi-channel integration test ran two independent 1080p50 encoders in real time, then verified that killing the second channel did not interrupt the first.
+
+The repository documents unit and integration tests covering pipeline construction, supervised channels, failover, SRT/RIST, TS timing and TR 101 290 priority 1/2, ancillary data, recordings, HTTP caption ingest, uploads, authentication, alarms and TLS.
+
+Known limitations include hardware interoperability tests still outstanding, approximately 500 ms default input-loss detection, HEVC hardware decoder buffering on macOS, GPU/CPU capacity limits at UHD and changes in audio delay when switching plugins with different latency.
+
+See [latency and hardware comparison](docs/vergleich-hardware-latenz.md), [scaling measurements](docs/skalierung.md) and [feature parity and validation](docs/funktionsparitaet-kb.md).
+
+## Build from source
+
+Install Rust, GStreamer and the required development libraries and plugins.
+
+```bash
+# macOS
+brew install rust gstreamer
+
+# Debian / Ubuntu
+sudo apt install cargo libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+  libgstreamer-plugins-bad1.0-dev xdg-utils gstreamer1.0-plugins-{base,good,bad,ugly} \
+  gstreamer1.0-libav gstreamer1.0-plugins-rs
+
+cargo build --locked --release
 cargo test
+
+./target/release/lz-streamer info
+./target/release/lz-streamer
 ```
 
-- **51 Unit-Tests** prüfen Konfiguration, Zielzerlegung, Encoder-Auswahl und Voreinstellungen, Pipeline-Bau, SRT-Statistik und das Kindprozess-Protokoll.
-- **4 API-Tests** (`tests/api.rs`): Anmeldung und Rollen, Profile, Standbilder, Zeitplan, Alarme, Aufnahmen, Bericht.
-- **3 Überwachungstests** (`tests/alarm_mail.rs`): Ein lokaler Mini-SMTP-Server empfängt die Alarm-Mail bei nachgestelltem Signalverlust und die Entwarnung. Passwort und Token tauchen in keiner Antwort auf. `/metrics` prüft Anmeldung, HTTP-Basic und Freigabe.
-- **2 HTTPS-Tests** (`tests/https.rs`): `/api/state` über TLS 1.3 und 1.2 (rustls-Client), Zertifikat für IP und Namen, eigenes Zertifikat gilt ohne Neustart, falscher Schlüssel wird abgelehnt, Renderer von einer Netzadresse abgelehnt, Klartext von außen umgeleitet.
-- **5 Upload-Tests** (`tests/upload.rs`): WebDAV-Ersatz (axum) mit Basic-Auth, Abbruch mitten im PUT und Neuversuch, gemessene Drosselung (4000 kbit/s eingestellt, ≈ 4040 gemessen); Warteschlange übersteht Neustart; S3-PUT mit vom Ersatz nachgerechneter Signatur; SFTP gegen eigenen `sshd` (Drosselung, `reput`); 4 MB Upload neben laufendem SRT-Durchlauf ohne Verluste, danach folgt das beendete Segment automatisch. SigV4 zusätzlich gegen zwei Beispielvektoren aus der AWS-Dokumentation.
-- **13 Integrationstests** laufen über echte SRT-Verbindungen auf 127.0.0.1:
-  - Listener → Caller, Caller → Listener
-  - H.265 sowie x264 in Software
-  - HD-Testbild auf UHD hochskaliert, als H.265 übertragen
-  - Signalverlust: Das Standbild übernimmt, der Decoder bekommt weiter Bilder
-  - Latenzmessung
-  - RTMP-Abbruch reißt SRT nicht mit; ffmpeg als RTMP-Gegenstelle sieht Bildgröße und Ton, mit Hardware-Encoder und x264, ebenso bei der Ausspielung der Empfangsstelle (braucht `ffmpeg`)
-  - Kindprozess meldet Status und beendet sich ohne Elternprozess
-  - Mehrere Kanäle (`tests/channels.rs`): zwei Encoder 1080p50 parallel in getrennten Prozessen, beide in Echtzeit; `kill -9` auf den zweiten – der Hauptkanal liefert weiter und wird nicht neu gestartet, der zweite kommt von selbst wieder
-  - Broadcast-TS mit `mpegtsmux`: 3000 kbit/s CBR mit PCR-Takt, keine CC-Fehler, PAT/PMT ≤ 500 ms, PCR ≤ 40 ms, Nullpakete, Rate ±2 %
-  - Eigener Mux: CBR 3000 kbit/s ohne Fehler nach TR 101 290 Prio 1/2 (PCR-Genauigkeit ±500 ns), ohne T-STD-Überlauf, TSDuck `continuity`/`pcrverify` sauber; variabel mit H.264 und H.265 ohne Fehler; Bild und Ton kommen am Decoder an
-  - RIST über zwei Wege: je Weg 3 s getrennt, in jeder Sekunde kommen ≥ 20 Bilder an; beide getrennt → nichts (eigener UDP-Verlust-Proxy statt netem)
-  - SRT-FEC: bei jedem 50. verlorenen Paket keine Wiederholungen mit FEC, ohne FEC über 20
-  - 10 bit/4:2:2/HDR: ffprobe sieht yuv422p10le bzw. yuv420p10le mit smpte2084 bzw. arib-std-b67 und bt2020 (VideoToolbox, x265, x264)
-  - SCTE-35: Cue per Befehl, im TS splice_insert mit Ereignisnummer und Splice-PTS auf 0x1F6, an dieser PTS ein IDR-Bild (TS selbst zerlegt, ohne TSDuck)
-  - Timecode als ST 2038: der gestempelte Timecode kommt am Decoder an, ffprobe sieht den Datenstrom „VANC“ auf 0x62, PCR auf dem Bild
-  - YouTube-Untertitel: zwei Live-Zeilen kommen bei einem HTTP-Ersatz als POST mit `seq=1`, `seq=2` und passendem UTC-Zeitstempel an
-  - DVB-Untertitel aus einer Untertiteldatei: ffprobe sieht `dvb_subtitle` mit `deu` auf PID 0x60, Seiten und Löschseiten, PCR auf dem Bild
-  - drei Tonspuren mit Sprache (de/en/fr) kommen am Decoder an, Sprachwahl greift
-  - Aufnahme als TS und MP4 mit allen Spuren (Prüfung mit ffprobe)
-  - zweiter SRT-Ausgang und UDP-Ausgang
-  - Netz-Eingänge: SRT (H.265) neu kodiert auf H.264 mit Standbild bei Ausfall und Wiederverbinden, SRT durchgereicht ohne Encoder, UDP neu kodiert, RTP durchgereicht, RTMP von ffmpeg abgeholt
+Optional server and measurement commands:
 
-## Aufbau
+```bash
+# Headless / remote management (configure authentication first)
+./target/release/lz-streamer serve --bind 0.0.0.0 --https
 
-```
-lz-streamer serve ── axum (REST + Weboberfläche, eingebettet) ── Aufpasser
-                                                                   │ startet/überwacht
-                                                                   ▼
-                                     lz-streamer channel  (ein Prozess je Kanal, JSON-Zeilen über stdin/stdout)
-   Eingang ─► valve ─► fallbackswitch ◄─ Standbild           ┌► mpegtsmux ─► srtsink (Caller/Listener)
-                         └► NV12 ─► tee ─► Encoder ─► Parser ┤
-                                     └► Vorschau-JPEG        └► Abgriff ─► eigene RTMP-Pipeline (flvmux ─► rtmp2sink)
-   Decoder: srtsrc ─► tsdemux ─► Parser ─► Decoder ─► DeckLink/Fenster/keine  (+ Ton, + Vorschau)
+# Local latency benchmark
+./target/release/lz-streamer latenz --srt-latency 40
 ```
 
-`src/pipeline.rs` baut die Pipelines als reine Funktionen (prüfbar ohne GStreamer), `src/channel.rs` betreibt sie, `src/supervisor.rs` ist der Aufpasser, `src/latency.rs` die Messung.
+Default HTTP port: 4200. Multiple channels can run in one instance; use separate `--port` and `--config` settings only when separate instances are desired. Configuration locations include `~/Library/Application Support/lz-streamer/config.json` on macOS and `~/.config/lz-streamer/` on Linux.
 
-### API
+| Component | Source |
+| --- | --- |
+| Pipeline construction | [src/pipeline.rs](src/pipeline.rs) |
+| Channel execution | [src/channel.rs](src/channel.rs) |
+| Process supervision | [src/supervisor.rs](src/supervisor.rs) |
+| Latency measurement | [src/latency.rs](src/latency.rs) |
+| Release packaging | [packaging/](packaging/) |
 
-| Weg | Zweck |
-|---|---|
-| `GET /api/state` | Konfiguration, Hinweise, Fähigkeiten, Geräte, Laufzeitstatus, Ereignisse |
-| `GET/PUT /api/config` | Konfiguration lesen/schreiben; Teil-JSON genügt, der Rest bekommt Vorgaben. Bei laufendem Kanal folgt ein Neustart mit den neuen Werten |
-| `POST /api/start` · `/api/stop` | Kanal ein/aus |
-| `POST /api/signal {"lost":true}` | Signalverlust nachstellen |
-| `POST /api/keyframe` | Keyframe erzwingen |
-| `POST /api/devices/refresh` | DeckLink-Geräte neu suchen |
-| `GET /api/preview.jpg` | Vorschaubild (2 fps) |
-| `GET/POST /api/presets`, `POST /api/presets/{name}/load`, `DELETE …` | Profile |
-| `GET/PUT /api/settings` | Zeitplan, Alarmschwellen, Aufnahmen automatisch löschen, Mail, Messwerte; Passwort und Token kommen leer zurück |
-| `GET /api/alarms` · `/api/stats?minutes=` · `/api/system` · `/api/report.csv` | Alarme, Verlauf, Systemlast, Bericht |
-| `POST /api/mail/test` | Testmail mit den gespeicherten Mail-Einstellungen |
-| `GET /metrics` | Messwerte im Prometheus-Textformat (siehe unten) |
-| `GET /api/diagnose.json` · `GET /api/config/export` | Diagnose-Paket (Passwörter geschwärzt) · Kanal als Datei (vollständig; einspielen mit `PUT /api/config`) |
-| `GET/POST /api/standby`, `GET/DELETE /api/standby/{name}`, `POST …/use` | Standbilder |
-| `GET /api/recordings`, `GET/DELETE /api/recordings/{name}`, `POST …/upload` | Aufnahmen; von Hand hochladen |
-| `GET/PUT /api/uploads`, `POST /api/uploads/retry` · `/clear` | Upload-Ziele (ohne Geheimnisse; leeres Feld = unverändert, `clear_secret: true` löscht) · sofort neu versuchen · Warteschlange leeren. Status steht in `/api/state` unter `uploads` |
-| `GET /api/plugins` · `POST /api/plugins/scan` | geprüfte Plugins und Sperrliste · neu prüfen |
-| `GET/POST /api/control` | schaltbare Eigenschaften lesen bzw. live umstellen, ohne Neustart: `{"path":"captions.enabled","value":false}`; Pfade siehe `src/control.rs`, benannt für NMOS IS-12. Per OSC: `/lzs/set/<pfad mit />` mit Wert, z. B. `/lzs/set/audio/tracks/0/plugins/0/bypass T` |
-| `GET/POST /api/graphics` | Zustand der Grafik-Ebenen; Befehl `{"action":"show","graphicId":"lz-lower-third","data":{…}}` (`load`, `show`, `play`, `next`, `prev`, `update`, `stop`, `clear`, `custom`) |
-| `GET/POST /api/tls`, `POST /api/tls/self-signed` | Zertifikat ansehen (ohne Schlüssel) · eigenes einspielen `{"cert":"PEM","key":"PEM"}` · selbst signiertes neu erzeugen |
-| `POST /api/login` · `/api/logout`, `GET /api/me`, `GET/POST /api/users`, `DELETE /api/users/{name}` | Anmeldung und Benutzer; ohne Benutzer bleibt die Oberfläche offen, der erste wird Administrator |
+The Desktop workflow builds releases from version tags or `packaging/release-version`. Release maintainers should update [release notes](packaging/RELEASE.md) alongside version changes.
 
-### Überwachung: Prometheus, Influx, Mail
+## Roadmap
 
-- **`GET /metrics`** liefert alle Werte im Prometheus-Textformat, Präfix `lzs_`. Dazu gehören Bitrate, SRT-RTT, verlorene, wiederholte und verworfene Pakete, Lautheit und True Peak je Spur (Labels `track`, `name`, `language`), CPU, GPU, Speicher, freier Platz, Bilder/s (gemessen und eingestellt), Neustarts, Signal, Standbild und aktive Alarme. Ohne angelegte Benutzer ist der Weg offen. Mit Benutzern braucht er eine Sitzung oder HTTP-Basic mit Name und Passwort aus der Benutzerliste; ohne Anmeldung nur, wenn „`/metrics` ohne Anmeldung abrufbar“ eingeschaltet ist.
+The [issue tracker](https://github.com/larszu/lz-streamer/issues) is the source of truth for planned work and verification tasks. Some issues track further validation of capabilities already present in the implementation.
 
-  ```yaml
-  scrape_configs:
-    - job_name: lz-streamer
-      static_configs: [{ targets: ["streamer.local:4200"] }]
-      basic_auth: { username: prometheus, password: "…" }
-  ```
+| Area | Next steps |
+| --- | --- |
+| YouTube | OAuth, event lifecycle, health, backup ingest, live chat, statistics and certification ([#101–#123](https://github.com/larszu/lz-streamer/issues/122)) |
+| Release quality | [macOS notarization](https://github.com/larszu/lz-streamer/issues/112), [credential storage](https://github.com/larszu/lz-streamer/issues/107), [English UI](https://github.com/larszu/lz-streamer/issues/92) |
+| Reliability | [72-hour stability and A/V sync test](https://github.com/larszu/lz-streamer/issues/108), extended TS and decoder testing |
+| Hardware | [Physical SDI capture/output validation](https://github.com/larszu/lz-streamer/issues/37), further GPU and IRD testing |
+| Broadcast | Full ancillary interoperability, additional redundancy mechanisms, GPU scaling and decoder improvements |
 
-  Datenraten stehen in Byte/s (`lzs_bitrate_bytes_per_second`, `lzs_srt_bandwidth_bytes_per_second`), in Grafana also `* 8` für bit/s. Geprüft mit Prometheus 3 gegen einen laufenden Kanal ([Messung](docs/funktionsparitaet-kb.md#prometheus-64)).
-- **Influx:** Mit einer Schreibadresse (z. B. `http://influx:8086/api/v2/write?org=technik&bucket=streamer`) schickt lz-streamer im eingestellten Takt Influx-Line-Protocol, Messung `lz_streamer`, Tag `host`. Das Token geht als `Authorization: Token …` mit. Ein Ausfall erscheint einmal im Ereignisprotokoll, die Rückkehr ebenso.
-- **Alarme per Mail:** SMTP mit STARTTLS (587), TLS (465) oder unverschlüsselt im eigenen Netz. Zur Wahl stehen „nur Fehler“ und eine Entwarnung, wenn ein Alarm erledigt ist. Jeder Alarm kommt einmal bei Beginn; alle neuen Alarme eines Prüfdurchlaufs stehen in einer Mail. „Testmail senden“ prüft die Einstellungen sofort.
-- **Zugangsdaten** für Mail und Influx stehen nur in `verwaltung.json` im Datenverzeichnis. `GET /api/settings`, das Diagnose-Paket und die Oberfläche geben Passwort und Token nie zurück. Ein leeres Feld beim Speichern lässt den gespeicherten Wert stehen.
+## Documentation
 
-## Bezug zum Vorbild
+| Topic | Reference |
+| --- | --- |
+| Hardware and measured transport latency | [Hardware & latency](docs/vergleich-hardware-latenz.md) |
+| Broadcast feature parity | [Feature parity](docs/funktionsparitaet-kb.md) |
+| Resilient contribution | [Buffered delivery](docs/gesicherte-uebertragung.md) |
+| HLS/DASH and adaptive bitrate | [ABR ladder](docs/abr-leiter.md) |
+| Video scaling | [Scaling](docs/skalierung.md) |
+| Hardware scaling research | [GPU research](docs/recherche-hardware-scaler.md) |
+| Speech enhancement | [Clear speech](docs/klare-sprache.md) |
+| Live caption validation | [Captions](docs/untertitel-messung.md) |
 
-Vorbild ist ein Software-Encoder auf Server-Hardware aus dem Broadcast-Umfeld (Haivision KB). Übernommen ist nur das Betriebsmuster, nicht Code, Texte oder Gestaltung:
+Most detailed technical documentation is currently in German. LZ Streamer was independently developed using professional broadcast encoder operating patterns; references to other products describe workflow comparisons, not affiliation or endorsement.
 
-- ein Prozess je Kanal unter einem Aufpasser mit Neustart
-- ein Standby-Eingang, der bei Signalverlust einspringt, ohne dass der Ausgang abreißt
-- SRT als Hauptweg, Caller und Listener
+## Project and support
 
-Anders als dort:
+Developed by **Lars Zumpe Medienproduktion**.
 
-- Hardware-Encoder der jeweiligen Plattform statt Intel-only
-- alles auf einer Seite, ohne Pflichtfelder
-- Encoder und Decoder in einer Software
-- offen gegenüber jeder Standard-libsrt-Gegenstelle
+[Website](https://zumpelars.de/) · [GitHub Issues](https://github.com/larszu/lz-streamer/issues) · [Releases](https://github.com/larszu/lz-streamer/releases)
 
-## Was (noch) nicht geht – Fahrplan
+When reporting a problem, include the LZ Streamer version, operating system, GStreamer version, input/output format, selected encoder and a redacted diagnostic report. Do not include stream keys or credentials.
 
-Reihenfolge nach `haivision-kb-analyse/docs/nachbau-konzept.md` §5–§7:
-
-1. **Broadcast-TS:** T-STD-Prüfung von Multiplex- und Elementarpuffer (MB/EB), Abnahme an einem echten IRD.
-2. **A/V-Sync über Tage:** DeckLink-Uhr als Pipeline-Uhr, Ton-PTS aus dem Samplezähler, adaptives Resampling, 72-h-Dauertest.
-3. **Ancillary:** CEA-608/708 aus VANC nach SEI, ST 2038, **SCTE-104 → SCTE-35** mit IDR am Splice-Punkt.
-4. **Redundanz:** SRT Socket Groups (broadcast/backup) über zwei Netze, FEC/RIST, SMPTE 2022-7 – Voraussetzung für Ziele wie 120 ms interkontinental (§5.8).
-5. **Mehrkanal**.
-6. **4:2:2 10-bit** (NVENC Blackwell / VideoToolbox), HDR-Kennzeichnung (PQ/HLG).
-7. **Decoder:**
-   - Latenzarmer UHD-HEVC-Decode am Mac, denn `vtdec_hw` puffert, siehe Messung
-   - Genlock und Referenz
-   - Standbild bei SRT-Abriss
-8. **Hochskalieren auf der GPU** statt auf der CPU (Metal/VideoToolbox), Seitenverhältnis- und Beschnittmodi.
-9. **Anmeldung** für die Oberfläche und Anbindung an `lz-camera-bridge` (Geräteseite, NMOS).
-
-## Offene Punkte
-
-- **Echte Hardware ungeprüft:** Am UltraStudio Recorder 3G lief noch kein Test, das Gerät war beim Bau nicht angesteckt. Das betrifft den DeckLink-Ausgang des Decoders, NVENC und VA-API unter Linux.
-- **Umschaltlücke:** Zwischen Signalverlust und Standbild liegen `standby.timeout_ms` ohne neue Bilder (Voreinstellung 500 ms).
-- **H.265 mit `vtdec_hw`** hält rund 20 Bilder zurück (450 ms bei 50p, 826 ms bei 25p). Für H.265 bis 1080p ist `--decoder avdec_h265` die latenzarme Wahl (220 ms).
-- Offene Paritätspunkte mit Begründung: [docs/funktionsparitaet-kb.md](docs/funktionsparitaet-kb.md).
-- **Plugins mit eigener Latenz:** Beim Wechsel zwischen Bypass und Plugin verschiebt sich der Ton um die Plugin-Latenz. LZ Defeedback meldet 0 Samples und ist davon nicht betroffen. Geprüft sind LZ Defeedback (VST3), Airwindows Consolidated (CLAP, `scripts/plugin/clap-laden.sh`) und AUHipass (AU) am Mac.
-- **UHD50 H.265** ist am M1 Pro Grenzlast: 4K-HEVC-Encode schafft dort ≈ 52 fps.
+The repository is publicly visible. Consult its applicable license terms before redistribution or commercial use; public source availability alone does not grant an open-source license.
