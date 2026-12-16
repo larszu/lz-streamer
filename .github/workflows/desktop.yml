@@ -28,6 +28,7 @@ jobs:
     uses: ./.github/workflows/release-windows.yml
     with:
       version: ${{ needs.version.outputs.tag }}
+    secrets: inherit
   unix:
     needs: version
     strategy:
@@ -92,11 +93,14 @@ jobs:
       - name: Package macOS
         if: runner.os == 'macOS'
         env:
-          MAC_CERTIFICATES_P12: ${{ secrets.MAC_CERTIFICATES_P12 }}
-          MAC_P12_PASSWORD: ${{ secrets.MAC_P12_PASSWORD }}
+          # Secret-Namen wie in lz-lizenz/docs/signierung.md; packaging/mac-signing.sh liest die Variablen links.
+          # Ohne MAC_CERT_P12_BASE64 signiert macos.sh ad hoc. Für das .pkg braucht die .p12 zusätzlich
+          # „Developer ID Installer“; MAC_APP_IDENTITY und MAC_INSTALLER_IDENTITY sind deren volle Namen.
+          MAC_CERTIFICATES_P12: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          MAC_P12_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
           MAC_APP_IDENTITY: ${{ secrets.MAC_APP_IDENTITY }}
           MAC_INSTALLER_IDENTITY: ${{ secrets.MAC_INSTALLER_IDENTITY }}
-          APPLE_API_P8: ${{ secrets.APPLE_API_P8 }}
+          APPLE_API_P8: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: packaging/macos.sh

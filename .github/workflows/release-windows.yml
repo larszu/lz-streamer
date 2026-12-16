@@ -17,6 +17,14 @@ env:
 jobs:
   windows:
     runs-on: windows-latest
+    env:
+      # Azure Artifact Signing (lz-lizenz/docs/signierung.md); ohne Secrets bleibt alles unsigniert
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+      AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+      AZURE_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -56,6 +64,21 @@ jobs:
           python packaging/version.py "$env:TAG"
           if ($LASTEXITCODE -ne 0) { throw "Ungültige Version" }
           cargo build --release --locked
+      - name: Programme signieren (Azure Artifact Signing)
+        if: env.AZURE_CLIENT_SECRET != '' && env.AZURE_SIGNING_PROFILE != ''
+        uses: azure/artifact-signing-action@v2
+        with:
+          azure-tenant-id: ${{ env.AZURE_TENANT_ID }}
+          azure-client-id: ${{ env.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ env.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ env.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ env.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ env.AZURE_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\target\release
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
       - name: Paketieren
         env:
           PACKAGE_TAG: ${{ inputs.version || inputs.tag }}
@@ -79,6 +102,25 @@ jobs:
           & "$env:GSTREAMER_ROOT\bin\gst-inspect-1.0.exe" --version
           & "$d\lz-streamer.exe" --help
           if ($LASTEXITCODE -ne 0) { throw "lz-streamer.exe startet nicht" }
+      - name: Installer signieren (Azure Artifact Signing)
+        if: env.AZURE_CLIENT_SECRET != '' && env.AZURE_SIGNING_PROFILE != ''
+        uses: azure/artifact-signing-action@v2
+        with:
+          azure-tenant-id: ${{ env.AZURE_TENANT_ID }}
+          azure-client-id: ${{ env.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ env.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ env.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ env.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ env.AZURE_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\target\desktop
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Signierten Installer übernehmen
+        if: env.AZURE_CLIENT_SECRET != '' && env.AZURE_SIGNING_PROFILE != ''
+        shell: pwsh
+        run: Copy-Item target\desktop\*.exe . -Force
       - uses: actions/upload-artifact@v4
         with:
           name: lz-streamer-Windows-X64
