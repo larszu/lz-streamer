@@ -4,7 +4,8 @@ cd "$(dirname "$0")/.."
 v=$(target/release/lz-streamer --version | awk '{print $2}')
 pkg=$(mktemp -d)
 trap 'rm -rf "$pkg"' EXIT
-mkdir -p target/desktop "$pkg/DEBIAN" "$pkg/usr/share/applications" "$pkg/usr/bin" "$pkg/usr/lib/lz-streamer/plugins"
+mkdir -p target/desktop "$pkg/DEBIAN" "$pkg/usr/share/applications" "$pkg/usr/bin" "$pkg/usr/lib/lz-streamer/plugins" "$pkg/usr/share/doc/lz-streamer"
+install -m 644 LICENSE THIRD_PARTY_NOTICES.txt "$pkg/usr/share/doc/lz-streamer/"
 install -m 755 target/release/lz-streamer "$pkg/usr/lib/lz-streamer/"
 install -m 755 target/release/avm{enc,dec} "$pkg/usr/lib/lz-streamer/"
 install -m 644 target/release/AVM-{LICENSE,PATENTS}.txt "$pkg/usr/lib/lz-streamer/"

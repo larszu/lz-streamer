@@ -100,6 +100,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/captions",get(||async{asset("text/html; charset=utf-8",include_str!("../web/captions.html"))}))
         .route("/vendor/qr.js",get(||async{asset("text/javascript; charset=utf-8",include_str!("../web/vendor/qr.js"))}))
         .route("/vendor/qr-LICENSE.txt",get(||async{asset("text/plain",include_str!("../web/vendor/qr-LICENSE.txt"))}))
+        .route("/third-party-notices.txt",get(||async{asset("text/plain; charset=utf-8",include_str!("../THIRD_PARTY_NOTICES.txt"))}))
         .route("/api/captions/live",get(|State(app): S|async move{
             let snapshot=app.sup.snapshot().await;
             let c=snapshot.status.filter(|_|snapshot.running).map(|s|s.captions).unwrap_or_default();

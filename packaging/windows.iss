@@ -21,6 +21,8 @@ Source: "..\target\release\AVM-*.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\release\lz-streamer.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\release\*.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "WINDOWS-LIESMICH.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "..\THIRD_PARTY_NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\LZ Streamer"; Filename: "{app}\lz-streamer.exe"
