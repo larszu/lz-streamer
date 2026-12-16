@@ -89,7 +89,7 @@ impl Target {
         c.args(["-sS", "-f", "--max-time", "15", "--connect-timeout", "5"]).args(args);
         let url=self.url_for(name);
         if url.chars().chain(self.header.chars()).any(|c|c.is_control() || c=='"' || c=='\\') {return Err("Ungültige Upload-Adresse oder Kopfzeile".into())}
-        let mut child=c.args(["-A",concat!("Lars Zumpe LZ Streamer/",env!("CARGO_PKG_VERSION")),"--config","-"])
+        let mut child=c.args(["-A",crate::INGEST_IDENT,"--config","-"])
             .stdin(Stdio::piped()).stderr(Stdio::null()).stdout(Stdio::null()).spawn().map_err(|e|e.to_string())?;
         let mut input=child.stdin.take().unwrap();
         writeln!(input,"url = {url:?}").map_err(|e|e.to_string())?;
@@ -111,7 +111,7 @@ impl Target {
             for attempt in 0..3 {
                 if attempt>0{std::thread::sleep(Duration::from_millis(500<<attempt));}
                 if let Ok(resp)=agent.put(self.url_for(name)).header("Content-Type",content_type(name))
-                    .header("User-Agent",concat!("Lars Zumpe LZ Streamer/",env!("CARGO_PKG_VERSION"))).send(&data[..]){
+                    .header("User-Agent",crate::INGEST_IDENT).send(&data[..]){
                     match resp.status().as_u16(){
                         200|202=>return Ok(()),
                         401|403=>return Err("YouTube HLS verweigert Zugriff. Stream-Key prüfen.".into()),

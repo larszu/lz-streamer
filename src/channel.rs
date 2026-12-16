@@ -2316,7 +2316,7 @@ impl RtmpSender {
             }
         }
         if let Some(sink)=p.by_name("rtmpout").filter(|s|s.has_property("flash-version")){
-            sink.set_property("flash-version",concat!("Lars Zumpe LZ Streamer/",env!("CARGO_PKG_VERSION")));
+            sink.set_property("flash-version",crate::INGEST_IDENT);
         }
         let (mux,min,max)=self.mode.limits_ms();
         self.timing.lock().unwrap().live.limit_ms=min;
