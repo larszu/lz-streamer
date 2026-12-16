@@ -93,6 +93,34 @@ pub fn validate(e: &EncoderConfig) -> Vec<Finding> {
     out
 }
 
+/// Laufende Überwachung des Uploads zu YouTube (#119): Warteschlange, verworfene Bilder,
+/// Wiederverbindungen und Durchsatz gegen die eingestellte Bitrate. `previous_dropped` ist der
+/// Zählerstand der vorigen Abfrage, damit nur neue Verluste gemeldet werden.
+pub fn upload_findings(lives: &[crate::live::Live], target_kbps: u32, previous_dropped: u64) -> Vec<Finding> {
+    let mut out = Vec::new();
+    let dropped: u64 = lives.iter().map(|l| l.dropped).sum();
+    for l in lives {
+        if l.state.contains("getrennt") || l.state.contains("Fehler") {
+            out.push(f(Level::Error, "link", format!("{}: Verbindung unterbrochen. Der Sender verbindet sich mit Wartezeit neu, das Event bleibt bestehen.", l.target)));
+        }
+        if l.limit_ms > 0 && l.queue_ms * 10 >= l.limit_ms * 8 {
+            out.push(f(Level::Warning, "queue", format!("{}: Sendewarteschlange fast voll ({} von {} ms). Upload zu knapp, Bitrate oder Auflösung senken.", l.target, l.queue_ms, l.limit_ms)));
+        }
+        if let Some(k) = l.kbps {
+            if target_kbps > 0 && k > 0 && k * 100 < u64::from(target_kbps) * 70 {
+                out.push(f(Level::Warning, "throughput", format!("{}: Nur {k} von {target_kbps} kbit/s kommen an. Verbindung prüfen.", l.target)));
+            }
+        }
+        if l.retries > 0 {
+            out.push(f(Level::Warning, "retries", format!("{}: {} Wiederverbindungen seit Start.", l.target, l.retries)));
+        }
+    }
+    if dropped > previous_dropped {
+        out.push(f(Level::Warning, "dropped", format!("{} Bilder wurden verworfen, weil der Upload nicht mitkam.", dropped - previous_dropped)));
+    }
+    out
+}
+
 /// Während eines laufenden YouTube-Events gesperrte Änderungen (#118): alles, was den
 /// Strom neu startet oder unverträglich macht. Untertitel, Grafik und Ton bleiben schaltbar.
 pub fn locked_change(old: &EncoderConfig, new: &EncoderConfig) -> Option<&'static str> {
@@ -137,6 +165,22 @@ mod tests {
     }
     fn codes(e: &EncoderConfig, l: Level) -> Vec<&'static str> {
         validate(e).into_iter().filter(|x| x.level == l).map(|x| x.code).collect()
+    }
+
+    #[test]
+    fn upload_findings_cover_overload_and_recovery() {
+        let live = |state: &str, queue, dropped, retries, kbps| crate::live::Live {
+            state: state.into(), target: "YouTube".into(), queue_ms: queue, limit_ms: 900, dropped, retries, kbps: Some(kbps), ..Default::default()
+        };
+        let ok = [live("sendet", 100, 0, 0, 4900)];
+        assert!(upload_findings(&ok, 5000, 0).is_empty());
+        let bad = [live("sendet", 800, 12, 2, 2000)];
+        let codes: Vec<_> = upload_findings(&bad, 5000, 5).into_iter().map(|x| x.code).collect();
+        assert_eq!(codes, ["queue", "throughput", "retries", "dropped"]);
+        // gleicher Zählerstand: keine erneute Meldung der Verluste
+        assert!(!upload_findings(&bad, 5000, 12).iter().any(|x| x.code == "dropped"));
+        let down = [live("getrennt", 0, 0, 3, 0)];
+        assert!(upload_findings(&down, 5000, 0).iter().any(|x| x.code == "link" && x.level == Level::Error));
     }
 
     #[test]

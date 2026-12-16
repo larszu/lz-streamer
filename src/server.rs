@@ -120,7 +120,11 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/start", post(start))
         .route("/api/youtube/validate", get(|State(app): S|async move{
             let cfg=app.sup.config().await;
-            Json(json!({"findings":crate::ytprofile::validate(&cfg.encoder)}))
+            let mut findings=crate::ytprofile::validate(&cfg.encoder);
+            if let Some(st)=app.sup.snapshot().await.status {
+                findings.extend(crate::ytprofile::upload_findings(&st.live,cfg.encoder.video.bitrate_kbps,0));
+            }
+            Json(json!({"findings":findings}))
         }))
         .route("/api/stop", post(stop))
         .route("/api/signal", post(signal))
