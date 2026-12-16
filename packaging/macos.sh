@@ -24,7 +24,7 @@ PLIST
 plutil -lint "$app/Contents/Info.plist"
 source packaging/mac-signing.sh
 mkdir -p "$app/Contents/Resources"
-cp target/release/AVM-{LICENSE,PATENTS}.txt "$app/Contents/Resources/"
+cp target/release/AVM-{LICENSE,PATENTS}.txt LICENSE THIRD_PARTY_NOTICES.txt "$app/Contents/Resources/"
 for tool in avmenc avmdec; do
   cp "target/release/$tool" "$app/Contents/MacOS/"
   codesign --force "${sign_app[@]}" "$app/Contents/MacOS/$tool"

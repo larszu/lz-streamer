@@ -28,7 +28,17 @@ For Ubuntu, use the actual filename of the downloaded package:
 sudo apt install ./lz-streamer-0.7.0-linux-amd64.deb
 ```
 
-The interface opens in the default browser. Streaming continues after you close the browser. The macOS menu bar or terminal Ctrl+C can stop the service.
+The interface opens in the default browser. Streaming continues after you close the browser. The macOS menu bar or terminal Ctrl+C can stop the service. Step-by-step instructions with screenshots: [user guide](docs/handbuch/handbook.en.md).
+
+### System requirements
+
+| | macOS | Windows | Linux |
+| --- | --- | --- | --- |
+| Operating system | macOS 15 or later | Windows 10 or 11, 64-bit (not tested on real hardware) | Ubuntu 24.04; other distributions not tested |
+| Processor | Apple Silicon (arm64); no Intel package | x64; no Arm package | x86_64 (amd64) |
+| GStreamer | Homebrew `gstreamer` | 1.26 MSVC 64-bit, complete | 1.24 or later via package dependencies |
+
+Memory: no measured minimum. GPU: optional, used for VideoToolbox, NVENC, Quick Sync/VA-API or AMF; otherwise x264/x265 on the CPU. Capture: DeckLink/UltraStudio with Blackmagic Desktop Video, USB/UVC up to 1080p60, files or network sources. Browser: a current desktop browser (tested with Chromium). Run the local test with your format before a production.
 
 ### Quick start
 
@@ -393,6 +403,7 @@ The [issue tracker](https://github.com/larszu/lz-streamer/issues) is the source 
 
 | Topic | Reference |
 | --- | --- |
+| User guide with screenshots | [English](docs/handbuch/handbook.en.md) · [Deutsch](docs/handbuch/README.md) |
 | Hardware and measured transport latency | [Hardware & latency](docs/vergleich-hardware-latenz.md) |
 | Broadcast feature parity | [Feature parity](docs/funktionsparitaet-kb.md) |
 | Resilient contribution | [Buffered delivery](docs/gesicherte-uebertragung.md) |
@@ -406,7 +417,7 @@ Most detailed technical documentation is currently in German. LZ Streamer was in
 
 ## Project and support
 
-LZ Streamer is in beta. Commercial offers have not yet been released. To discuss a deployment or future licensing, [register your interest with Lars Zumpe Medienproduktion](https://streamer.zumpelars.de/en/#kontakt). Include your operating system, camera or switcher, number of channels, target formats and planned event date. This repository does not include a project-wide license grant.
+LZ Streamer is in beta. Commercial offers have not yet been released. To discuss a deployment or future licensing, [register your interest with Lars Zumpe Medienproduktion](https://streamer.zumpelars.de/en/#kontakt). Include your operating system, camera or switcher, number of channels, target formats and planned event date. LZ Streamer is proprietary software, see [LICENSE](LICENSE). Third-party components are listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt), shipped with every package. Update channel, crash behaviour and installer details: [docs/verkaufsreife.md](docs/verkaufsreife.md) (German).
 
 [Company website](https://zumpelars.de/) · [AV Suite](https://zumpelars.de/av-suite/) · [Report a bug](https://github.com/larszu/lz-streamer/issues) · [Releases](https://github.com/larszu/lz-streamer/releases)
 

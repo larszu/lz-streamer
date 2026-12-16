@@ -29,9 +29,19 @@
 | Windows x64 | [Windows-Setup laden](https://github.com/larszu/lz-streamer/releases/download/v0.7.0/lz-streamer-0.7.0-windows-x64-setup.exe) | [GStreamer MSVC 64 Bit](https://gstreamer.freedesktop.org/download/) mit allen Plugins installieren und den Ordner `bin` in den Suchpfad PATH aufnehmen. |
 | Linux auf Ubuntu 24.04 amd64 | [Debian-Paket laden](https://github.com/larszu/lz-streamer/releases/download/v0.7.0/lz-streamer-0.7.0-linux-amd64.deb) | Im Downloadordner `sudo apt install ./lz-streamer-0.7.0-linux-amd64.deb` ausführen. |
 
-[SHA-256-Prüfsummen](https://github.com/larszu/lz-streamer/releases/download/v0.7.0/SHA256SUMS) · [Änderungen in 0.7.0](packaging/RELEASE.md) · [Technisches Handbuch auf Englisch](README.md#overview)
+[Bedienungsanleitung mit Bildern](docs/handbuch/README.md) · [SHA-256-Prüfsummen](https://github.com/larszu/lz-streamer/releases/download/v0.7.0/SHA256SUMS) · [Änderungen in 0.7.0](packaging/RELEASE.md) · [Technisches Handbuch auf Englisch](README.md#overview)
 
 **Vor einem Update** laufende Übertragungen und Aufnahmen beenden und die Konfiguration geschützt sichern. Version 0.7.0 verschlüsselt ältere Einstellungen beim Öffnen. Ältere Versionen können diese Dateien anschließend nicht mehr lesen. Die zugehörige Datei `.lz-master-key` geschützt mitsichern. Wer auf Konfiguration und Schlüssel zugreifen kann, kann die Daten entschlüsseln. [Details zur Schlüsselverwaltung](README.md#security-and-operational-notes)
+
+### Systemanforderungen
+
+| | macOS | Windows | Linux |
+| --- | --- | --- | --- |
+| Betriebssystem | macOS 15 oder neuer | Windows 10 oder 11, 64 Bit (auf echter Hardware nicht geprüft) | Ubuntu 24.04; andere Distributionen nicht geprüft |
+| Prozessor | Apple Silicon (arm64); kein Paket für Intel | x64; kein Paket für Arm | x86_64 (amd64) |
+| GStreamer | Homebrew `gstreamer` | 1.26 MSVC 64 Bit, vollständig | ab 1.24 über die Paketabhängigkeiten |
+
+Arbeitsspeicher: keine gemessene Mindestangabe. Grafikkarte: optional für VideoToolbox, NVENC, Quick Sync/VA-API oder AMF, sonst kodieren x264/x265 auf dem Prozessor. Eingang: DeckLink/UltraStudio mit Blackmagic Desktop Video, USB/UVC bis 1080p60, Dateien oder Netzwerkquellen. Browser: ein aktueller Desktop-Browser (geprüft mit Chromium). Vor einer Produktion den lokalen Test mit dem geplanten Format laufen lassen.
 
 ## Wie starte ich einen YouTube-Livestream?
 
@@ -80,7 +90,7 @@ Die [Builds für alle drei Systeme](https://github.com/larszu/lz-streamer/action
 
 ## Was kostet LZ Streamer?
 
-LZ Streamer ist in der Betaphase. Kommerzielle Angebote sind noch nicht freigegeben. Wenn du dich für eine spätere Lizenz interessierst, beschreibe im Kontaktformular kurz deine Produktion, das Betriebssystem, die vorhandene Technik, die Zahl der Kanäle und den geplanten Einsatztermin. Im Repository ist keine allgemeine Projektlizenz hinterlegt.
+LZ Streamer ist in der Betaphase. Kommerzielle Angebote sind noch nicht freigegeben. Wenn du dich für eine spätere Lizenz interessierst, beschreibe im Kontaktformular kurz deine Produktion, das Betriebssystem, die vorhandene Technik, die Zahl der Kanäle und den geplanten Einsatztermin. LZ Streamer ist proprietäre Software, siehe [LICENSE](LICENSE). Fremdbestandteile stehen in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt), die jedem Paket beiliegt. Update-Weg, Absturzverhalten und Installer: [docs/verkaufsreife.md](docs/verkaufsreife.md).
 
 **[Interesse bei Lars Zumpe Medienproduktion anmelden](https://streamer.zumpelars.de/#kontakt)** · [info@zumpelars.de](mailto:info@zumpelars.de) · [Weitere AV-Werkzeuge](https://zumpelars.de/av-suite/)
 

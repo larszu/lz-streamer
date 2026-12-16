@@ -1,4 +1,9 @@
-## LZ Streamer 0.8.0
+## LZ Streamer 0.8.1
+
+- Jedes Paket enthält LICENSE und THIRD_PARTY_NOTICES.txt mit allen mitgelieferten Fremdbestandteilen und ihren Lizenztexten. Die Weboberfläche zeigt die Liste unter Verwaltung → Benutzer → „Lizenzen von Drittanbietern“.
+- [Bedienungsanleitung](https://github.com/larszu/lz-streamer/blob/v0.8.1/docs/handbuch/README.md) auf Deutsch und Englisch mit Systemanforderungen.
+
+## Aus 0.8.0
 
 **Vor dem Update die Konfiguration geschützt sichern.** Beim Öffnen werden lokale Einstellungen verschlüsselt. Ältere Versionen können sie anschließend nicht lesen. Die Datei .lz-master-key mit sichern und vor fremdem Zugriff schützen. Alternativ vor dem ersten Start LZS_KEY_FILE auf eine separate Datei mit 32 Schlüsselbytes setzen.
 
@@ -12,6 +17,6 @@
 
 - macOS auf Apple Silicon benötigt vorab GStreamer aus Homebrew (`brew install gstreamer`). PKG installieren und „LZ Streamer“ in Programme öffnen. Ohne Apple-Zertifikate im Build bleibt das Paket unnotarisiert.
 - Windows x64 benötigt [GStreamer MSVC 64 Bit](https://gstreamer.freedesktop.org/download/) mit vollständigem Plugin-Satz und dem bin-Ordner im PATH. Danach Setup ausführen.
-- Ubuntu 24.04 x86_64 mit `sudo apt install ./lz-streamer-0.8.0-linux-amd64.deb` installieren.
+- Ubuntu 24.04 x86_64 mit `sudo apt install ./lz-streamer-0.8.1-linux-amd64.deb` installieren.
 
 Die Oberfläche öffnet sich im Standardbrowser. Vor dem Wechsel von einer älteren Installation laufende Aufnahmen und Streams beenden. Im Schnellstart die Quelle prüfen und zuerst „Lokaler Test“ wählen.

@@ -40,6 +40,15 @@ async fn call(r: &axum::Router, method: &str, uri: &str, body: Option<Value>, co
 }
 
 #[tokio::test]
+async fn third_party_notices_served() {
+    let (r, _) = app("notices");
+    let resp = r.oneshot(Request::get("/third-party-notices.txt").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let text = String::from_utf8(resp.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(text.contains("Third-party notices") && text.contains("RUST-CRATES"));
+}
+
+#[tokio::test]
 async fn login_and_roles() {
     let (r, _) = app("auth");
     // offen, solange es keine Benutzer gibt

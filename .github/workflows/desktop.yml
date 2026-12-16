@@ -57,6 +57,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y pkg-config libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev gstreamer1.0-tools gstreamer1.0-plugins-{base,good,bad,ugly} gstreamer1.0-libav ffmpeg
       - run: cargo build --release --locked
+      - name: Drittlizenzen aktuell
+        if: runner.os == 'Linux'
+        run: python3 scripts/drittlizenzen/erzeugen.py --pruefen
       - name: AV2 export from a local recording
         run: |
           target/release/lz-streamer --version
