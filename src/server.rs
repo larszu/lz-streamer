@@ -119,6 +119,14 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/api/youtube",post(youtube))
         .route("/api/config", get(get_config).put(put_config))
         .route("/api/start", post(start))
+        .route("/api/youtube/validate", get(|State(app): S|async move{
+            let cfg=app.sup.config().await;
+            let mut findings=crate::ytprofile::validate(&cfg.encoder);
+            if let Some(st)=app.sup.snapshot().await.status {
+                findings.extend(crate::ytprofile::upload_findings(&st.live,cfg.encoder.video.bitrate_kbps,0));
+            }
+            Json(json!({"findings":findings}))
+        }))
         .route("/api/stop", post(stop))
         .route("/api/signal", post(signal))
         .route("/api/keyframe", post(keyframe))
@@ -477,6 +485,11 @@ async fn put_config(State(app): S, Json(mut cfg): Json<Config>) -> Response {
             }
         }
     }
+    if app.sup.snapshot().await.running && current.role == crate::config::Role::Encoder {
+        if let Some(what) = crate::ytprofile::locked_change(&current.encoder, &cfg.encoder) {
+            return err(StatusCode::CONFLICT, format!("{what} lässt sich während des YouTube-Livestreams nicht ändern. Zuerst stoppen."));
+        }
+    }
     let r = &cfg.encoder.rtmp;
     if r.url.contains(crate::relay::MASK) || r.portrait_url.contains(crate::relay::MASK) {
         return err(StatusCode::BAD_REQUEST, "Bitte den Stream-Key erneut eingeben.");
@@ -542,6 +555,9 @@ async fn start(State(app): S) -> Response {
             if app.caps.av1.is_empty() || uhd && app.caps.av1_uhd.is_empty() {
                 return err(StatusCode::BAD_REQUEST, "Kein geeigneter AV1-Encoder. Für UHD werden zwei Kachelspalten benötigt.");
             }
+        }
+        if let Some(reason) = crate::ytprofile::blocking(e) {
+            return err(StatusCode::BAD_REQUEST, reason);
         }
         if let Some(reason) = crate::pipeline::output_error(e) {
             return err(StatusCode::BAD_REQUEST, reason);

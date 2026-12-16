@@ -2,6 +2,7 @@
 
 pub mod admin;
 mod av1flv;
+pub mod ytprofile;
 pub mod av2;
 pub mod anc;
 pub mod asr;
@@ -15,6 +16,7 @@ pub mod clap;
 pub mod clearspeech;
 pub mod clearspeech_k2;
 pub mod config;
+pub mod connlog;
 pub mod control;
 pub mod dash;
 pub mod devices;
@@ -58,3 +60,18 @@ pub mod live;
 pub mod vault;
 pub mod youtube;
 pub mod listen;
+
+/// Kennung gegenüber Ingest-Servern (RTMP `flashVer`, HTTP-User-Agent): Hersteller, Produkt, Version
+/// aus den Build-Metadaten. Enthält weder Benutzer noch Zugangsdaten (#120).
+pub const INGEST_IDENT: &str = concat!("Lars Zumpe LZ Streamer/", env!("CARGO_PKG_VERSION"));
+
+#[cfg(test)]
+mod ident_tests {
+    #[test]
+    fn ingest_ident_has_vendor_product_version() {
+        let (name, ver) = super::INGEST_IDENT.rsplit_once('/').unwrap();
+        assert_eq!(name, "Lars Zumpe LZ Streamer");
+        assert_eq!(ver, env!("CARGO_PKG_VERSION"));
+        assert!(super::INGEST_IDENT.is_ascii());
+    }
+}

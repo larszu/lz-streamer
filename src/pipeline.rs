@@ -1292,6 +1292,19 @@ mod tests {
     }
 
     #[test]
+    fn srt_to_multicast_gateway_without_transcoding() {
+        let mut cfg = EncoderConfig::default();
+        cfg.outputs.push(crate::config::ExtraOutput {
+            enabled: true, kind: crate::config::OutputType::Udp, host: "239.10.0.1".into(), port: 5000, ttl: 8, multicast_iface: "en0".into(),
+            ..Default::default()
+        });
+        let d = passthrough_description(&cfg, InputKind::Srt, "srt://:9100?mode=listener&latency=200");
+        assert!(d.starts_with("srtsrc name=netsrc") && d.contains("tsparse") && d.contains("tee name=tsout"), "{d}");
+        assert!(d.contains("udpsink name=out0 host=\"239.10.0.1\" port=5000 ttl-mc=8 multicast-iface=\"en0\""), "{d}");
+        assert!(!d.contains("x264enc") && !d.contains("decodebin") && !d.contains("fallbacksrc"), "{d}");
+    }
+
+    #[test]
     fn network_input_transcode_and_passthrough() {
         let cfg = EncoderConfig::default();
         let net = ResolvedInput::Net { kind: InputKind::Srt, uri: "srt://:9100?mode=listener&latency=120".into(), label: "SRT".into(), passthrough: false };
