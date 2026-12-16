@@ -55,14 +55,17 @@ pub fn validate(e: &EncoderConfig) -> Vec<Finding> {
     if hdr && !v.chroma.ten_bit() {
         out.push(f(Level::Error, "hdr-depth", "HDR braucht 10 Bit. Farbformat auf 4:2:0 10 Bit stellen."));
     }
-    if hdr && v.codec == Codec::H264 {
-        out.push(f(Level::Error, "hdr-codec", "HDR geht bei YouTube nur mit HEVC oder AV1. Video-Codec wechseln."));
+    if hdr && v.codec != Codec::H265 {
+        out.push(f(Level::Error, "hdr-codec", "HDR sendet LZ Streamer zu YouTube nur mit HEVC. Video-Codec auf HEVC stellen."));
     }
     if !hdr && v.chroma.ten_bit() && v.codec == Codec::H264 {
         out.push(f(Level::Error, "h264-10bit", "H.264 mit 10 Bit nimmt YouTube nicht an. 8 Bit wählen oder HEVC verwenden."));
     }
+    if !hdr && v.codec == Codec::Av1 && v.chroma.ten_bit() {
+        out.push(f(Level::Error, "av1-10bit", "AV1 geht zu YouTube nur mit 8 Bit und SDR. Farbformat auf 4:2:0 8 Bit stellen."));
+    }
     if v.chroma == Chroma::C422_10 {
-        out.push(f(Level::Warning, "chroma-422", "YouTube verarbeitet 4:2:0. Bei 4:2:2 wird das Bild beim Anbieter umgerechnet."));
+        out.push(f(Level::Error, "chroma-422", "YouTube-Ausgabe braucht 4:2:0. Farbformat auf 4:2:0 stellen."));
     }
     if v.gop_ms == 0 || v.gop_ms > 4000 {
         out.push(f(Level::Error, "gop", "Der Keyframe-Abstand darf höchstens 4 Sekunden betragen. Empfohlen sind 2 Sekunden."));
@@ -225,7 +228,9 @@ mod tests {
             ("h264 10bit", |e| e.video.chroma = Chroma::C420_10, "h264-10bit", Level::Error),
             ("gop long", |e| e.video.gop_ms = 6000, "gop", Level::Error),
             ("gop 1s", |e| e.video.gop_ms = 1000, "gop-recommended", Level::Warning),
-            ("422", |e| { e.video.codec = Codec::H265; e.video.chroma = Chroma::C422_10 }, "chroma-422", Level::Warning),
+            ("422", |e| { e.video.codec = Codec::H265; e.video.chroma = Chroma::C422_10 }, "chroma-422", Level::Error),
+            ("av1 10bit", |e| { e.video.codec = Codec::Av1; e.video.chroma = Chroma::C420_10 }, "av1-10bit", Level::Error),
+            ("hdr av1", |e| { e.video.codec = Codec::Av1; e.video.chroma = Chroma::C420_10; e.video.transfer = Transfer::Hlg }, "hdr-codec", Level::Error),
             ("low", |e| e.video.bitrate_kbps = 800, "bitrate-low", Level::Warning),
             ("high", |e| e.video.bitrate_kbps = 20000, "bitrate-high", Level::Warning),
             ("rtmp", |e| e.rtmp.url = "rtmp://a.rtmp.youtube.com/live2/k".into(), "rtmps", Level::Warning),
