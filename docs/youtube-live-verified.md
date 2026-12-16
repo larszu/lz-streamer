@@ -50,3 +50,25 @@ Mobile geotags and game-specific scene composition are outside this desktop broa
 Demo sequence for an operator with a test channel — preview a local pattern, select YouTube, authorize, create a private event, bind, check health, interrupt and restore the sender, end and disconnect. [OAuth](https://developers.google.com/identity/protocols/oauth2/native-app) uses the youtube scope for [events](https://developers.google.com/youtube/v3/live/docs/liveBroadcasts), [streams](https://developers.google.com/youtube/v3/live/docs/liveStreams) and [chat](https://developers.google.com/youtube/v3/live/docs/liveChatMessages/list). Google receives API requests and ingest media when enabled. Tokens are encrypted locally. Protect local keys, recordings and exported metrics. The optional bandwidth test sends synthetic data to Cloudflare.
 
 Before [applying](https://support.google.com/youtube/answer/6259875?hl=en), obtain owner approval, publish a reviewed privacy policy, attach signed builds, recorded demo and platform results. Confirm vendor eligibility and Preferred Partner placement separately. No application submitted.
+
+## Desk research, 16 December 2026
+
+Sources: [ingestion protocol comparison](https://developers.google.com/youtube/data/live/guides/ingestion-protocol-comparison) and [branding guidelines](https://developers.google.com/youtube/terms/branding-guidelines), read on this date.
+
+### SRT ingest (#106)
+
+The protocol comparison lists RTMP and RTMPS (H.264 only), HLS (H.264 and H.265, with HDR) and DASH (H.264 and VP9). SRT is not listed and no partner programme for it is named. Result: no documented access, so this is a blocker, not a test result. LZ Streamer sends to YouTube over RTMPS or the HLS upload path. A real SRT trial needs a written answer from the YouTube partner team; ask together with the application in #123.
+
+HEVC and AV1 over RTMPS use Enhanced RTMP and are not in that comparison. They stay behind the profile check and need a live confirmation before they are advertised for YouTube (#114, #111). HDR belongs to HLS or Enhanced RTMPS with 10-bit HEVC (#115).
+
+### Branding checklist (#121)
+
+| Rule from the guidelines | State in LZ Streamer |
+|---|---|
+| No "YouTube" or variants in the app name | Name is LZ Streamer |
+| No implied endorsement or partnership | No YouTube logo in the app, no Verified or Partner claim; README states the missing designation |
+| Official logos only, unaltered, never the most prominent element | No YouTube logo shipped (`web/brand` holds only the own logo) |
+| Do not pair YouTube branding with the app name | Not used |
+| Describe as working with YouTube | README and interface say "send to YouTube" |
+
+Open for the OAuth consent screen: app name, support address and privacy policy URL are entered in the Google Cloud console by the account owner.
