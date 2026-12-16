@@ -16,6 +16,7 @@ pub mod clap;
 pub mod clearspeech;
 pub mod clearspeech_k2;
 pub mod config;
+pub mod connlog;
 pub mod control;
 pub mod dash;
 pub mod devices;

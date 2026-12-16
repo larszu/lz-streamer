@@ -73,6 +73,9 @@ pub struct ChannelStatus {
     /// HLS-Hochladen per HTTP PUT
     #[serde(default)]
     pub hls_upload: Option<crate::hlsupload::UploadStatus>,
+    /// Verbindungslog des SRT-Eingangs mit Reconnect-Zähler
+    #[serde(default)]
+    pub connlog: crate::connlog::ConnLog,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -297,6 +300,7 @@ pub struct Channel {
     encoder: Option<EncoderInfo>,
     codec: Arc<Mutex<Option<Codec>>>,
     prev_standby: Option<bool>,
+    connlog: crate::connlog::ConnLog,
     prev_connected: bool,
     rtmp: Option<RtmpSender>,
     backup: Option<RtmpSender>,
@@ -1189,6 +1193,7 @@ impl Channel {
                         encoder: Some(*enc),
                         codec: Arc::new(Mutex::new(Some(cfg.video.codec))),
                         prev_standby: None,
+                        connlog: Default::default(),
                         prev_connected: false,
                         rtmp: rtmp_sender,
                         backup: cfg.rtmp.backup_target().filter(|_|rtmp).map(|url|RtmpSender::new(&pipeline,cfg.video.codec,&url,audio,None,true)),
@@ -1315,6 +1320,7 @@ impl Channel {
             encoder: None,
             codec: Arc::default(),
             prev_standby: None,
+                        connlog: Default::default(),
             prev_connected: false,
             rtmp: None,
             backup:None,
@@ -1578,6 +1584,7 @@ impl Channel {
             encoder: None,
             codec,
             prev_standby: None,
+                        connlog: Default::default(),
             prev_connected: false,
             rtmp: None,
             backup:None,
@@ -1965,6 +1972,9 @@ impl Channel {
         }
 
         let now = Instant::now();
+        if self.role == Role::Encoder || srt_el.is_some() {
+            self.connlog.observe(self.started.elapsed().as_secs_f64(), srt.connected, srt.rtt_ms, self.rates.1, None);
+        }
         let frames = self.counters.frames.load(Ordering::Relaxed);
         let bytes = self.counters.bytes.load(Ordering::Relaxed);
         let dt = now.duration_since(self.last_tick.0).as_secs_f64();
@@ -2121,6 +2131,7 @@ impl Channel {
             }),
             abr: self.abr.iter().map(|r| AbrStatus { resolution: r.resolution.clone(), bitrate_kbps: r.bitrate_kbps, fps: (r.fps * 10.0).round() / 10.0 }).collect(),
             hls_upload: self.uploader.as_ref().map(|u| u.status()),
+            connlog: self.connlog.clone(),
             anc: self.anc.lock().unwrap().clone(),
             scte35: self.scte.clone(),
         };

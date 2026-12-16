@@ -1,3 +1,4 @@
+- SRT-zu-Multicast-Gateway ohne Neukodierung: Netzeingang auf Durchreichen stellen, einen UDP-Ausgang mit Multicast-Adresse und Netzwerkkarte anlegen. Das Verbindungslog (Reconnect-Zähler, RTT, Bitrate, Zustandswechsel) steht im Kanalstatus unter `connlog`, die TR-101-290-Prüfung (Priorität 1 und 2) im selben Status.
 # LZ Streamer | Livestream-Software und SRT-Encoder für Mac, Windows und Linux
 
 [Produktseite](https://streamer.zumpelars.de/) · [English](README.md) · [Download](#download-und-installation) · [YouTube einrichten](#wie-starte-ich-einen-youtube-livestream) · [Latenz](#wie-gering-ist-die-latenz) · [Preis und Kontakt](#was-kostet-lz-streamer)
