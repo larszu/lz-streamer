@@ -32,6 +32,14 @@ fn credentials() -> Result<(String, String)> {
         v["installed"]["client_secret"].as_str().unwrap_or("").into(),
     ))
 }
+/// Basisadresse für Google; nur für Tests auf eine lokale Gegenstelle umlenkbar
+/// (`LZS_YOUTUBE_TEST_BASE=http://127.0.0.1:PORT`), sonst immer die echten Dienste.
+fn base(real: &str, kind: &str) -> String {
+    match std::env::var("LZS_YOUTUBE_TEST_BASE") {
+        Ok(b) if b.starts_with("http://127.0.0.1:") => format!("{}/{kind}", b.trim_end_matches('/')),
+        _ => real.into(),
+    }
+}
 fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(12)))
@@ -61,7 +69,7 @@ fn exchange(file: &Path, form: &str, old: &str) -> Result<Tokens> {
     let (id, secret) = credentials()?;
     let v = decode(
         agent()
-            .post("https://oauth2.googleapis.com/token")
+            .post(&base("https://oauth2.googleapis.com/token","token"))
             .header("Content-Type", "application/x-www-form-urlencoded")
             .send(format!("client_id={}&client_secret={}&{form}", esc(&id), esc(&secret))),
     )?;
@@ -142,7 +150,7 @@ fn login(file: &Path) -> Result<V> {
 struct Api(String);
 impl Api {
     fn call(&self, method: &str, path: &str, data: V) -> Result<V> {
-        let url = format!("https://www.googleapis.com/youtube/v3/{path}");
+        let url = format!("{}/{path}", base("https://www.googleapis.com/youtube/v3", "api"));
         let auth = format!("Bearer {}", self.0);
         let a = agent();
         decode(match method {
@@ -209,7 +217,7 @@ pub fn execute(dir: &Path, r: &V, cfg: &mut crate::config::Config) -> Result<V> 
         ensure!(r["confirmed"] == true, "Bestätigung fehlt");
         let result = decode(
             agent()
-                .post("https://oauth2.googleapis.com/revoke")
+                .post(&base("https://oauth2.googleapis.com/revoke","revoke"))
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .send(format!("token={}", esc(&t.refresh))),
         );
