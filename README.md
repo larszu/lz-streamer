@@ -217,6 +217,7 @@ See [setup and acceptance matrix](docs/youtube-live-verified.md) and [issue stat
 ## Audio, accessibility and graphics
 
 - Enable browser monitoring to solo up to 16 inputs. Use headphones to prevent feedback. The monitor feed is downsampled for listening.
+- Use LZ Streamer as an SRT-to-multicast gateway without re-encoding: set the network input to pass-through, add a UDP output with the multicast address and the network interface, and read the connection log (reconnect counter, round-trip time, bitrate, state changes) in the channel status under `connlog`. TR 101 290 priority 1 and 2 checks of the outgoing transport stream appear in the same status.
 - Share the QR code for `/captions` on a trusted network. Phones need access to the server and, when enabled, a login. A loopback URL only works on the host.
 
 - Route 2/8/16 embedded SDI channels to up to eight output audio tracks, with mono/stereo/downmix, gain, mute, metering and ISO 639 language labels in TS.
