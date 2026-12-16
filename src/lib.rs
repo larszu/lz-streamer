@@ -2,6 +2,7 @@
 
 pub mod admin;
 mod av1flv;
+pub mod ytprofile;
 pub mod av2;
 pub mod anc;
 pub mod asr;

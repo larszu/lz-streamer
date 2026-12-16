@@ -180,7 +180,8 @@ async fn mail_password_stays_local_and_test_mail() {
     s["mail"]["to"] = json!("andere@example.org");
     assert_eq!(call(&r, "PUT", "/api/settings", Some(s), None).await.0, StatusCode::OK);
     let file = std::fs::read_to_string(root.join("verwaltung.json")).unwrap();
-    assert!(file.contains("smtp-geheim-42") && file.contains("influx-token-99") && file.contains("andere@example.org"));
+    // Geheimnisse liegen verschlüsselt im Tresor, nicht im Klartext auf der Platte.
+    assert!(!file.contains("smtp-geheim-42") && !file.contains("influx-token-99"), "Klartext-Geheimnis in verwaltung.json");
     for uri in ["/api/config", "/api/config/export", "/api/diagnose.json", "/api/state"] {
         let (_, body, _) = call(&r, "GET", uri, None, None).await;
         assert!(!body.contains("smtp-geheim-42") && !body.contains("influx-token-99"), "Geheimnis in {uri}");
