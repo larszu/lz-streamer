@@ -49,6 +49,19 @@ async fn third_party_notices_served() {
 }
 
 #[tokio::test]
+async fn favicons_served() {
+    let (r, _) = app("favicons");
+    for (pfad, typ) in [("/favicon.svg", "image/svg+xml"), ("/favicon.ico", "image/x-icon"), ("/apple-touch-icon.png", "image/png")] {
+        let resp = r.clone().oneshot(Request::get(pfad).body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::OK, "{pfad}");
+        assert_eq!(resp.headers()[header::CONTENT_TYPE], typ, "{pfad}");
+    }
+    for seite in ["web/index.html", "web/player.html", "web/captions.html"] {
+        assert!(std::fs::read_to_string(seite).unwrap().contains(r#"href="/favicon.svg""#), "{seite}");
+    }
+}
+
+#[tokio::test]
 async fn login_and_roles() {
     let (r, _) = app("auth");
     // offen, solange es keine Benutzer gibt
