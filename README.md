@@ -417,7 +417,7 @@ Most detailed technical documentation is currently in German. LZ Streamer was in
 
 ## Project and support
 
-LZ Streamer is in beta. Commercial offers have not yet been released. To discuss a deployment or future licensing, [register your interest with Lars Zumpe Medienproduktion](https://streamer.zumpelars.de/en/#kontakt). Include your operating system, camera or switcher, number of channels, target formats and planned event date. LZ Streamer is proprietary software, see [LICENSE](LICENSE). Third-party components are listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt), shipped with every package. Update channel, crash behaviour and installer details: [docs/verkaufsreife.md](docs/verkaufsreife.md) (German).
+LZ Streamer is in beta. Commercial offers have not yet been released. To discuss a deployment or future licensing, [register your interest with Lars Zumpe Medienproduktion](https://streamer.zumpelars.de/en/#kontakt). Include your operating system, camera or switcher, number of channels, target formats and planned event date. LZ Streamer is proprietary software, see [LICENSE](LICENSE). Licence questions: [lizenz@zumpelars.de](mailto:lizenz@zumpelars.de). Third-party components are listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt), shipped with every package. Update channel, crash behaviour and installer details: [docs/verkaufsreife.md](docs/verkaufsreife.md) (German).
 
 [Company website](https://zumpelars.de/) · [AV Suite](https://zumpelars.de/av-suite/) · [Report a bug](https://github.com/larszu/lz-streamer/issues) · [Releases](https://github.com/larszu/lz-streamer/releases)
 
