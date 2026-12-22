@@ -60,8 +60,9 @@ jobs:
       - name: GStreamer (macOS, offizielle Laufzeit statt Homebrew)
         if: runner.os == 'macOS'
         run: |
-          # ffmpeg nur für die Tests, nicht im Paket
-          brew install ffmpeg
+          # ffmpeg nur für die Tests, nicht im Paket. Auf dem Intel-Runner baut Homebrew ffmpeg aus dem
+          # Quelltext (über eine Stunde); dort wird nur gebaut und paketiert, getestet auf Apple Silicon.
+          if [[ "$RUNNER_ARCH" == ARM64 ]]; then brew install ffmpeg; fi
           packaging/gstreamer-macos.sh sdk | tee target/gst-sdk.env
           sdk="$PWD/target/gstreamer/sdk"
           {
@@ -83,6 +84,7 @@ jobs:
         if: runner.os == 'Linux'
         run: python3 scripts/drittlizenzen/erzeugen.py --pruefen
       - name: AV2 export from a local recording
+        if: runner.os != 'macOS' || runner.arch == 'ARM64'
         run: |
           target/release/lz-streamer --version
           ffmpeg -v error -f lavfi -i testsrc2=size=480x270:rate=25 -t 1.2 -c:v libx264 target/preview.mp4
