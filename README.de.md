@@ -31,7 +31,7 @@
 
 GStreamer ist in den Installern für macOS und Windows enthalten, vorher muss nichts installiert werden. Unter Linux holt das Paket GStreamer aus Ubuntu.
 
-**Erster Start auf dem Mac:** Solange die App nicht von Apple notarisiert ist, meldet macOS, dass der Entwickler nicht überprüft werden kann. In „Programme“ mit der rechten Maustaste auf LZ Streamer klicken und „Öffnen“ wählen, unter macOS 15 und neuer Systemeinstellungen → Datenschutz & Sicherheit → „Trotzdem öffnen“. **Unter Windows** zeigt SmartScreen beim unsignierten Setup „Der Computer wurde durch Windows geschützt“: „Weitere Informationen“ → „Trotzdem ausführen“. Beides ist nur einmal nötig.
+**Erster Start:** Die Mac-App ist signiert und von Apple notarisiert, sie öffnet mit normalem Doppelklick. **Unter Windows** zeigt SmartScreen beim unsignierten Setup „Der Computer wurde durch Windows geschützt“: „Weitere Informationen“ → „Trotzdem ausführen“. Das ist nur einmal nötig.
 
 [Bedienungsanleitung mit Bildern](docs/handbuch/README.md) · [SHA-256-Prüfsummen](https://github.com/larszu/lz-streamer/releases/download/v0.8.3/SHA256SUMS) · [Änderungen in 0.8.3](packaging/RELEASE.md) · [Was im Installer steckt](docs/installer.md) · [Technisches Handbuch auf Englisch](README.md#overview)
 

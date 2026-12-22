@@ -28,7 +28,7 @@ LZ Streamer nimmt ein Videosignal entgegen, kodiert es auf diesem Rechner und se
 | Windows | `lz-streamer-<version>-windows-x64-setup.exe`, ohne Administratorrechte | „LZ Streamer“ im Startmenü oder auf dem Desktop. Im Infobereich der Taskleiste erscheint ein Symbol mit „Oberfläche öffnen“ und „Streamer beenden“. |
 | Linux | Doppelklick auf `lz-streamer-<version>-linux-amd64.deb` oder `sudo apt install ./…deb` | „LZ Streamer“ im Anwendungsmenü; „Streamer beenden“ im Kontextmenü des Symbols. |
 
-Die Pakete stehen unter [Releases](https://github.com/larszu/lz-streamer/releases). Der Mac-Installer ist nicht notarisiert. Die Oberfläche öffnet sich im Standardbrowser unter [http://127.0.0.1:4200](http://127.0.0.1:4200). Der Dienst läuft weiter, wenn das Browserfenster geschlossen wird.
+Die Pakete stehen unter [Releases](https://github.com/larszu/lz-streamer/releases). Die Mac-App ist signiert und von Apple notarisiert. Die Oberfläche öffnet sich im Standardbrowser unter [http://127.0.0.1:4200](http://127.0.0.1:4200). Der Dienst läuft weiter, wenn das Browserfenster geschlossen wird.
 
 ## Die Oberfläche
 

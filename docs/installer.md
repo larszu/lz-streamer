@@ -31,7 +31,7 @@ Die Lizenztexte der offiziellen GStreamer-Laufzeit und ihrer Abhängigkeiten ste
 - **macOS:** Mit den Secrets `MAC_CERT_P12_BASE64`, `MAC_CERT_PASSWORD`, `MAC_APP_IDENTITY` („Developer ID Application: …“), `APPLE_API_KEY_P8_BASE64`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` signiert `packaging/mac-signing.sh` jede Bibliothek mit Hardened Runtime und lässt App und DMG notarisieren. Fehlt eines, wird ad hoc signiert und trotzdem gebaut.
 - **Windows:** Mit den `AZURE_*`-Secrets (Azure Artifact Signing) werden Programme und Setup signiert, sonst bleibt alles unsigniert.
 
-Ohne Signatur fragt macOS beim ersten Öffnen nach (Rechtsklick → Öffnen bzw. „Trotzdem öffnen“), Windows SmartScreen ebenso („Weitere Informationen“ → „Trotzdem ausführen“).
+Die veröffentlichte Mac-App ist signiert und notarisiert. Das Windows-Setup ist noch unsigniert, SmartScreen fragt einmal nach („Weitere Informationen“ → „Trotzdem ausführen“). Selbst gebaute Mac-Pakete ohne Zertifikat öffnest du beim ersten Mal mit Rechtsklick → Öffnen.
 
 ## Kein Intel-Mac
 
