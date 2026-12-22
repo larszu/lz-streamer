@@ -55,8 +55,9 @@ final class Launcher: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Streamer beenden", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         item.menu = menu
         process.executableURL = Bundle.main.executableURL!.deletingLastPathComponent().appendingPathComponent("lz-streamer")
+        // GStreamer liegt in der App (Contents/Frameworks/GStreamer); lz-streamer richtet die Pfade selbst ein.
         var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + (environment["PATH"] ?? "/usr/bin:/bin")
+        for key in environment.keys where key.hasPrefix("DYLD_") || key.hasPrefix("GST_PLUGIN") { environment.removeValue(forKey: key) }
         process.environment = environment
         // Drain stderr continuously. Keep only the error category, never URLs or keys.
         process.standardError = errors
@@ -74,10 +75,12 @@ final class Launcher: NSObject, NSApplicationDelegate {
         process.terminationHandler = { task in
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
                 guard !self.stopping else { return }
+                // Exit 0: lief schon an anderer Stelle, Oberfläche wurde geöffnet.
+                if task.terminationStatus == 0 && !self.portBusy { NSApp.terminate(nil); return }
                 if self.portBusy {
                     self.failed("Port 4200 ist belegt. Falls eine ältere Version von LZ Streamer läuft, beende sie über die Menüleiste und öffne diese App erneut.")
                 } else if self.missingLibrary {
-                    self.failed("Eine GStreamer-Bibliothek fehlt. Installiere GStreamer mit „brew install gstreamer“.")
+                    self.failed("Eine Bibliothek in der App fehlt oder ist beschädigt. Bitte LZ Streamer neu aus dem DMG in „Programme“ ziehen.")
                 } else {
                     self.failed("Der Dienst wurde beendet (Code \(task.terminationStatus)). Für die Diagnose „lz-streamer serve“ im Terminal starten.")
                 }

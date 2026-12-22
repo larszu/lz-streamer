@@ -8,25 +8,25 @@ LZ Streamer nimmt ein Videosignal entgegen, kodiert es auf diesem Rechner und se
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
-| Betriebssystem | macOS 15 oder neuer | Windows 10 oder 11, 64 Bit | Ubuntu 24.04 |
-| Prozessor | Apple Silicon (arm64) | x64 | x86_64 (amd64) |
-| GStreamer | Homebrew: `brew install gstreamer` | GStreamer 1.26 MSVC 64 Bit, Installationsart „Complete“, Ordner `bin` im PATH | über die Abhängigkeiten des .deb-Pakets (ab 1.24) |
+| Betriebssystem | macOS 13 oder neuer | Windows 10 oder 11, 64 Bit | Ubuntu 24.04 |
+| Prozessor | Apple Silicon oder Intel | x64 | x86_64 (amd64) |
+| GStreamer | in der App enthalten | im Setup enthalten | über die Abhängigkeiten des .deb-Pakets (ab 1.24) |
 | Geprüft | Bau und Tests auf macOS 15 (GitHub Actions), Messungen auf MacBook Pro M1 Pro | Bau und Programmstart auf Windows Server (GitHub Actions); auf Windows 10/11 nicht geprüft | Bau, Tests und Paketinstallation auf Ubuntu 24.04 (GitHub Actions) |
 
 - **Arbeitsspeicher**: Eine Mindestangabe ist nicht gemessen. Vor einer Produktion den lokalen Test mit dem geplanten Format laufen lassen.
-- **Grafikkarte**: optional. LZ Streamer nutzt Hardware-Encoder, wenn GStreamer sie anbietet: VideoToolbox (Apple), NVENC (NVIDIA), Quick Sync oder VA-API (Intel), AMF (AMD). Ohne sie kodiert x264 bzw. x265 auf dem Prozessor. UHD in Echtzeit hängt vom Encoder ab.
+- **Grafikkarte**: optional. LZ Streamer nutzt Hardware-Encoder, wenn GStreamer sie anbietet: VideoToolbox (Apple), NVENC (NVIDIA), Quick Sync oder VA-API (Intel), AMF (AMD). Ohne sie kodiert OpenH264 (macOS, Windows) bzw. x264 (Linux) auf dem Prozessor. UHD in Echtzeit hängt vom Encoder ab.
 - **Videoeingang**: DeckLink oder UltraStudio mit Blackmagic Desktop Video für SDI/HDMI, USB-Kameras (UVC) bis 1080p60, Dateien, Testbild oder Netzwerkquellen. Physische SDI-Abnahme steht aus.
 - **Browser**: ein aktueller Desktop-Browser. Die Bilder in dieser Anleitung stammen aus Chromium; andere Browser sind nicht systematisch geprüft.
 - **Netzwerk**: Die Oberfläche läuft auf Port 4200 (nur dieser Rechner), OSC auf UDP 4211. Für Livestreams Upload-Bandbreite für Bild, Ton und gegebenenfalls einen zweiten Stream einplanen.
-- **Intel-Macs und Windows auf Arm**: kein Paket.
+- **Windows auf Arm**: kein Paket.
 
 ## Installieren und starten
 
 | System | Paket | Start |
 | --- | --- | --- |
-| macOS | `lz-streamer-<version>-macos-arm64.pkg` | „LZ Streamer“ in Programme öffnen. In der Menüleiste erscheint „LZ Streamer“ mit „Oberfläche öffnen“ und „Streamer beenden“. |
-| Windows | `lz-streamer-<version>-windows-x64-setup.exe` | „LZ Streamer“ im Startmenü. Ein Konsolenfenster zeigt den Dienst; Strg+C beendet ihn. |
-| Linux | `sudo apt install ./lz-streamer-<version>-linux-amd64.deb` | „LZ Streamer“ im Anwendungsmenü oder `lz-streamer` im Terminal; Strg+C beendet ihn. |
+| macOS | `lz-streamer-<version>-macos-arm64.dmg` (Apple-Chip) bzw. `…-macos-x64.dmg` (Intel): „LZ Streamer“ auf „Programme“ ziehen | „LZ Streamer“ in Programme öffnen. In der Menüleiste erscheint „LZ Streamer“ mit „Oberfläche öffnen“ und „Streamer beenden“. |
+| Windows | `lz-streamer-<version>-windows-x64-setup.exe`, ohne Administratorrechte | „LZ Streamer“ im Startmenü oder auf dem Desktop. Im Infobereich der Taskleiste erscheint ein Symbol mit „Oberfläche öffnen“ und „Streamer beenden“. |
+| Linux | Doppelklick auf `lz-streamer-<version>-linux-amd64.deb` oder `sudo apt install ./…deb` | „LZ Streamer“ im Anwendungsmenü; „Streamer beenden“ im Kontextmenü des Symbols. |
 
 Die Pakete stehen unter [Releases](https://github.com/larszu/lz-streamer/releases). Der Mac-Installer ist nicht notarisiert. Die Oberfläche öffnet sich im Standardbrowser unter [http://127.0.0.1:4200](http://127.0.0.1:4200). Der Dienst läuft weiter, wenn das Browserfenster geschlossen wird.
 
@@ -95,7 +95,7 @@ Die Auswahl **DE/EN** schaltet den Schnellstart auf Englisch. Einzelne erweitert
 | Anzeige | Bedeutung und Abhilfe |
 | --- | --- |
 | „Keine Verbindung – Der lz-streamer-Dienst antwortet nicht“ | Der Dienst läuft nicht mehr. Auf dem Mac über die Menüleiste neu öffnen, sonst das Programm neu starten. |
-| Mac: „Eine GStreamer-Bibliothek fehlt“ | `brew install gstreamer` ausführen, dann LZ Streamer erneut öffnen. |
+| Mac: „Eine Bibliothek in der App fehlt“ | LZ Streamer erneut aus dem DMG nach „Programme“ ziehen. |
 | Mac: „Port 4200 ist belegt“ | Eine andere Kopie läuft. Über die Menüleiste „Streamer beenden“ und neu öffnen. |
 | Mac: „Der Dienst wurde beendet (Code …)“ | Für die Diagnose `lz-streamer serve` im Terminal starten. |
 | Ereignis „Neustart Nr. … in … s“ | Ein Kanalprozess ist ausgefallen und startet mit wachsender Pause (bis 10 s) neu. Andere Kanäle laufen weiter. |

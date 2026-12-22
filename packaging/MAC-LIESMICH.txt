@@ -1,7 +1,15 @@
-LZ Streamer für macOS (Apple Silicon)
-Voraussetzung: brew install gstreamer
-Optional: Blackmagic Desktop Video (UltraStudio/DeckLink).
+LZ Streamer für macOS
 
-ZIP entpacken und LZ Streamer.app öffnen. Die Oberfläche öffnet sich im
-Standardbrowser. Über „LZ Streamer“ in der Menüleiste die Oberfläche erneut
-öffnen oder den Dienst beenden. Die App ist lokal signiert, nicht notarisiert.
+Installieren: „LZ Streamer“ auf „Programme“ ziehen. Mehr braucht es nicht,
+GStreamer ist in der App enthalten.
+
+Erstes Öffnen: Solange die App noch nicht von Apple notarisiert ist, meldet
+macOS beim ersten Start, dass der Entwickler nicht überprüft werden kann.
+Dann in „Programme“ mit der rechten Maustaste auf LZ Streamer klicken und
+„Öffnen“ wählen. Unter macOS 15 und neuer stattdessen Systemeinstellungen →
+Datenschutz & Sicherheit → „Trotzdem öffnen“. Das ist nur einmal nötig.
+
+Bedienung: Die Oberfläche öffnet sich im Standardbrowser. Über „LZ Streamer“
+in der Menüleiste die Oberfläche erneut öffnen oder den Dienst beenden.
+
+Optional: Blackmagic Desktop Video (UltraStudio/DeckLink), NDI Runtime.

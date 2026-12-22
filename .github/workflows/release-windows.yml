@@ -13,7 +13,7 @@ on:
 permissions:
   contents: read
 env:
-  GST_VERSION: "1.26.8"
+  GST_VERSION: "1.26.11"
 jobs:
   windows:
     runs-on: windows-latest
@@ -37,13 +37,27 @@ jobs:
           persist-credentials: false
       - name: AV2 reference tools
         run: python packaging/avm.py
+      - name: GStreamer-Pakete (Cache)
+        uses: actions/cache@v4
+        with:
+          path: gst-msi
+          key: gstreamer-msvc-${{ env.GST_VERSION }}
       - name: GStreamer installieren
         shell: pwsh
+        # gstreamer.freedesktop.org behält je Reihe nur die neueste Fassung: verschwindet diese, GST_VERSION
+        # und die SHA-256 unten (und in packaging/gstreamer-macos.sh) auf die neue Fassung setzen.
         run: |
           $base = "https://gstreamer.freedesktop.org/data/pkg/windows/$env:GST_VERSION/msvc"
-          foreach ($f in "gstreamer-1.0-msvc-x86_64-$env:GST_VERSION.msi", "gstreamer-1.0-devel-msvc-x86_64-$env:GST_VERSION.msi") {
-            curl.exe -fL --retry 8 --retry-all-errors --retry-delay 10 -C - -o $f "$base/$f"
-            if ($LASTEXITCODE -ne 0) { throw "Download $f fehlgeschlagen" }
+          $sha = @{
+            "gstreamer-1.0-msvc-x86_64-$env:GST_VERSION.msi" = "31cbc21fa0950b5c1e79c80959b2799805cb05a7a35953a13a9f790776137605"
+            "gstreamer-1.0-devel-msvc-x86_64-$env:GST_VERSION.msi" = "af0a0720692052aaf5fb0cf2847ef34a87016ef0f914328d516f049e6c86f587"
+          }
+          New-Item -ItemType Directory -Force gst-msi | Out-Null
+          foreach ($name in $sha.Keys) {
+            $f = "gst-msi\$name"
+            if ((Test-Path $f) -and (Get-FileHash $f).Hash -eq $sha[$name].ToUpper()) { Start-Process msiexec -ArgumentList "/i $f /qn ADDLOCAL=ALL" -Wait; continue }
+            curl.exe -fsSL --http1.1 --retry 8 --retry-all-errors --retry-delay 10 -o $f "$base/$name"
+            if ($LASTEXITCODE -ne 0 -or (Get-FileHash $f).Hash -ne $sha[$name].ToUpper()) { throw "Download $name fehlgeschlagen oder SHA-256 falsch (neue GStreamer-Fassung?)" }
             Start-Process msiexec -ArgumentList "/i $f /qn ADDLOCAL=ALL" -Wait
           }
           $root = "C:\Program Files\gstreamer\1.0\msvc_x86_64"
@@ -64,6 +78,9 @@ jobs:
           python packaging/version.py "$env:TAG"
           if ($LASTEXITCODE -ne 0) { throw "Ungültige Version" }
           cargo build --release --locked
+      - name: Bündel zusammenstellen und in sauberer Umgebung prüfen
+        shell: pwsh
+        run: packaging\windows-bundle.ps1 -GstRoot $env:GSTREAMER_ROOT
       - name: Programme signieren (Azure Artifact Signing)
         if: env.AZURE_CLIENT_SECRET != '' && env.AZURE_SIGNING_PROFILE != ''
         uses: azure/artifact-signing-action@v2
@@ -74,36 +91,22 @@ jobs:
           endpoint: ${{ env.AZURE_SIGNING_ENDPOINT }}
           signing-account-name: ${{ env.AZURE_SIGNING_ACCOUNT }}
           certificate-profile-name: ${{ env.AZURE_SIGNING_PROFILE }}
-          files-folder: ${{ github.workspace }}\target\release
+          files-folder: ${{ github.workspace }}\target\windows-app
           files-folder-filter: exe
+          files-folder-recurse: true
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
-      - name: Paketieren
+      - name: Installer bauen
         env:
           PACKAGE_TAG: ${{ inputs.version || inputs.tag }}
         shell: pwsh
         run: |
-          $d = "lz-streamer-$env:PACKAGE_TAG-windows-x64"
-          New-Item -ItemType Directory $d | Out-Null
-          Copy-Item target\release\lz-streamer.exe $d\
-          Copy-Item target\release\avm*.exe $d\
-          Copy-Item target\release\AVM-*.txt $d\
-          Copy-Item README.md $d\
-          Copy-Item LICENSE $d\LICENSE.txt
-          Copy-Item THIRD_PARTY_NOTICES.txt $d\
-          Copy-Item packaging\WINDOWS-LIESMICH.txt $d\LIESMICH.txt
-          Get-ChildItem target\release\*.dll | Copy-Item -Destination $d
-          Compress-Archive $d "$d.zip"
           $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (!(Test-Path $compiler)) { choco install innosetup -y --no-progress }
           $version = $env:PACKAGE_TAG.TrimStart("v")
           & $compiler "/DVersion=$version" packaging\windows.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup fehlgeschlagen" }
-          Copy-Item target\desktop\*.exe .
-          & "$env:GSTREAMER_ROOT\bin\gst-inspect-1.0.exe" --version
-          & "$d\lz-streamer.exe" --help
-          if ($LASTEXITCODE -ne 0) { throw "lz-streamer.exe startet nicht" }
       - name: Installer signieren (Azure Artifact Signing)
         if: env.AZURE_CLIENT_SECRET != '' && env.AZURE_SIGNING_PROFILE != ''
         uses: azure/artifact-signing-action@v2
@@ -119,16 +122,31 @@ jobs:
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
-      - name: Signierten Installer übernehmen
-        if: env.AZURE_CLIENT_SECRET != '' && env.AZURE_SIGNING_PROFILE != ''
+      - name: Installer ohne Adminrechte installieren, starten, deinstallieren (Smoketest)
         shell: pwsh
-        run: Copy-Item target\desktop\*.exe . -Force
+        run: |
+          $setup = Get-Item target\desktop\*-setup.exe
+          $dir = "$env:RUNNER_TEMP\LZ Streamer"
+          Start-Process $setup.FullName -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER /DIR=`"$dir`" /TASKS=desktopicon" -Wait
+          if (-not (Test-Path "$dir\LZ Streamer.exe")) { throw "Starter fehlt nach der Installation" }
+          $env:PATH = "$env:WINDIR\System32;$env:WINDIR"
+          & "$dir\bin\lz-streamer.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "installiertes lz-streamer.exe startet nicht" }
+          $p = Start-Process "$dir\bin\lz-streamer.exe" -ArgumentList "serve --port 4290" -PassThru -WindowStyle Hidden
+          $ok = $false
+          for ($i = 0; $i -lt 60 -and -not $ok; $i++) { Start-Sleep 1; try { $ok = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:4290/api/state).StatusCode -eq 200 } catch {} }
+          Stop-Process -Id $p.Id -Force
+          if (-not $ok) { throw "Weboberfläche antwortet nicht" }
+          Start-Sleep 2
+          Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES" -Wait
+          Start-Sleep 5
+          if (Test-Path "$dir\bin\lz-streamer.exe") { throw "Deinstallation unvollständig" }
+          Copy-Item $setup.FullName .
       - uses: actions/upload-artifact@v4
         with:
           name: lz-streamer-Windows-X64
-          path: |
-            lz-streamer-*-windows-x64.zip
-            lz-streamer-*-windows-x64-setup.exe
+          path: lz-streamer-*-windows-x64-setup.exe
+          retention-days: 1
           if-no-files-found: error
   publish:
     if: github.event_name == 'workflow_dispatch' && inputs.tag != ''
@@ -145,4 +163,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag }}
-        run: gh release upload "$TAG" "lz-streamer-$TAG-windows-x64.zip" ./*-setup.exe --clobber
+        run: gh release upload "$TAG" ./*-setup.exe --clobber

@@ -1,11 +1,15 @@
-lz-streamer für Windows (x64)
+LZ Streamer für Windows (x64)
 
-Voraussetzung: GStreamer 1.26 (MSVC, 64 bit) – Laufzeit-Installer von
-https://gstreamer.freedesktop.org/download/  →  "MSVC 64-bit runtime installer",
-bei der Installation "Complete" wählen. Danach Windows einmal ab- und anmelden,
-damit der GStreamer-Ordner im PATH steht.
+Installiert ohne Administratorrechte in den Benutzerordner. GStreamer ist
+enthalten, vorher muss nichts installiert werden.
 
-Optional: Blackmagic Desktop Video (DeckLink/UltraStudio), NVIDIA-Treiber für NVENC.
+Starten: „LZ Streamer“ im Startmenü oder auf dem Desktop. Die Oberfläche
+öffnet sich im Browser. Das Symbol im Infobereich der Taskleiste öffnet sie
+erneut oder beendet den Streamer.
 
-Starten: lz-streamer.exe öffnet die GUI im Browser. Beenden mit Strg+C.
-Hilfe:    lz-streamer.exe --help
+SmartScreen: Solange das Setup nicht signiert ist, meldet Windows „Der
+Computer wurde durch Windows geschützt“. Dann „Weitere Informationen“ und
+„Trotzdem ausführen“ wählen. Das ist nur einmal nötig.
+
+Optional: Blackmagic Desktop Video (DeckLink/UltraStudio), NVIDIA-Treiber
+für NVENC, NDI Runtime.

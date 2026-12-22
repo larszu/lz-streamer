@@ -23,13 +23,18 @@
 
 ## Download und Installation
 
-| System | Installer | Voraussetzung |
+| System | Installer | Installation |
 | --- | --- | --- |
-| macOS auf Apple Silicon | [Mac-Paket laden](https://github.com/larszu/lz-streamer/releases/download/v0.7.0/lz-streamer-0.7.0-macos-arm64.pkg) | Vorher mit Homebrew `brew install gstreamer` ausführen. Das Paket ist noch nicht von Apple notarisiert. |
-| Windows x64 | [Windows-Setup laden](https://github.com/larszu/lz-streamer/releases/download/v0.7.0/lz-streamer-0.7.0-windows-x64-setup.exe) | [GStreamer MSVC 64 Bit](https://gstreamer.freedesktop.org/download/) mit allen Plugins installieren und den Ordner `bin` in den Suchpfad PATH aufnehmen. |
-| Linux auf Ubuntu 24.04 amd64 | [Debian-Paket laden](https://github.com/larszu/lz-streamer/releases/download/v0.7.0/lz-streamer-0.7.0-linux-amd64.deb) | Im Downloadordner `sudo apt install ./lz-streamer-0.7.0-linux-amd64.deb` ausführen. |
+| macOS mit Apple-Chip | [DMG laden](https://github.com/larszu/lz-streamer/releases/download/v0.8.3/lz-streamer-0.8.3-macos-arm64.dmg) | DMG öffnen, „LZ Streamer“ auf „Programme“ ziehen. |
+| macOS mit Intel-Prozessor | [DMG laden](https://github.com/larszu/lz-streamer/releases/download/v0.8.3/lz-streamer-0.8.3-macos-x64.dmg) | wie oben |
+| Windows 10/11 x64 | [Setup laden](https://github.com/larszu/lz-streamer/releases/download/v0.8.3/lz-streamer-0.8.3-windows-x64-setup.exe) | Doppelklick, ohne Administratorrechte. Legt Startmenü- und Desktop-Verknüpfung an. |
+| Ubuntu 24.04 amd64 | [Debian-Paket laden](https://github.com/larszu/lz-streamer/releases/download/v0.8.3/lz-streamer-0.8.3-linux-amd64.deb) | Doppelklick öffnet das App-Zentrum, oder `sudo apt install ./lz-streamer-0.8.3-linux-amd64.deb`. |
 
-[Bedienungsanleitung mit Bildern](docs/handbuch/README.md) · [SHA-256-Prüfsummen](https://github.com/larszu/lz-streamer/releases/download/v0.7.0/SHA256SUMS) · [Änderungen in 0.7.0](packaging/RELEASE.md) · [Technisches Handbuch auf Englisch](README.md#overview)
+GStreamer ist in den Installern für macOS und Windows enthalten, vorher muss nichts installiert werden. Unter Linux holt das Paket GStreamer aus Ubuntu.
+
+**Erster Start auf dem Mac:** Solange die App nicht von Apple notarisiert ist, meldet macOS, dass der Entwickler nicht überprüft werden kann. In „Programme“ mit der rechten Maustaste auf LZ Streamer klicken und „Öffnen“ wählen, unter macOS 15 und neuer Systemeinstellungen → Datenschutz & Sicherheit → „Trotzdem öffnen“. **Unter Windows** zeigt SmartScreen beim unsignierten Setup „Der Computer wurde durch Windows geschützt“: „Weitere Informationen“ → „Trotzdem ausführen“. Beides ist nur einmal nötig.
+
+[Bedienungsanleitung mit Bildern](docs/handbuch/README.md) · [SHA-256-Prüfsummen](https://github.com/larszu/lz-streamer/releases/download/v0.8.3/SHA256SUMS) · [Änderungen in 0.8.3](packaging/RELEASE.md) · [Was im Installer steckt](docs/installer.md) · [Technisches Handbuch auf Englisch](README.md#overview)
 
 **Vor einem Update** laufende Übertragungen und Aufnahmen beenden und die Konfiguration geschützt sichern. Version 0.7.0 verschlüsselt ältere Einstellungen beim Öffnen. Ältere Versionen können diese Dateien anschließend nicht mehr lesen. Die zugehörige Datei `.lz-master-key` geschützt mitsichern. Wer auf Konfiguration und Schlüssel zugreifen kann, kann die Daten entschlüsseln. [Details zur Schlüsselverwaltung](README.md#security-and-operational-notes)
 
@@ -37,11 +42,11 @@
 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
-| Betriebssystem | macOS 15 oder neuer | Windows 10 oder 11, 64 Bit (auf echter Hardware nicht geprüft) | Ubuntu 24.04; andere Distributionen nicht geprüft |
-| Prozessor | Apple Silicon (arm64); kein Paket für Intel | x64; kein Paket für Arm | x86_64 (amd64) |
-| GStreamer | Homebrew `gstreamer` | 1.26 MSVC 64 Bit, vollständig | ab 1.24 über die Paketabhängigkeiten |
+| Betriebssystem | macOS 13 oder neuer | Windows 10 oder 11, 64 Bit (auf echter Hardware nicht geprüft) | Ubuntu 24.04; andere Distributionen nicht geprüft |
+| Prozessor | Apple Silicon oder Intel | x64; kein Paket für Arm | x86_64 (amd64) |
+| GStreamer | im Installer (1.26) | im Installer (1.26) | ab 1.24 über die Paketabhängigkeiten |
 
-Arbeitsspeicher: keine gemessene Mindestangabe. Grafikkarte: optional für VideoToolbox, NVENC, Quick Sync/VA-API oder AMF, sonst kodieren x264/x265 auf dem Prozessor. Eingang: DeckLink/UltraStudio mit Blackmagic Desktop Video, USB/UVC bis 1080p60, Dateien oder Netzwerkquellen. Browser: ein aktueller Desktop-Browser (geprüft mit Chromium). Vor einer Produktion den lokalen Test mit dem geplanten Format laufen lassen.
+Arbeitsspeicher: keine gemessene Mindestangabe. Grafikkarte: optional für VideoToolbox, NVENC, Quick Sync/VA-API oder AMF, sonst kodiert OpenH264 (macOS, Windows) bzw. x264 (Linux) auf dem Prozessor. Eingang: DeckLink/UltraStudio mit Blackmagic Desktop Video, USB/UVC bis 1080p60, Dateien oder Netzwerkquellen. Browser: ein aktueller Desktop-Browser (geprüft mit Chromium). Vor einer Produktion den lokalen Test mit dem geplanten Format laufen lassen.
 
 ## Wie starte ich einen YouTube-Livestream?
 

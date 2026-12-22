@@ -23,7 +23,10 @@ pub const H264_ENCODERS: &[EncoderInfo] = &[
     enc("vah264enc", "VA-API (Intel/AMD)", true),
     enc("qsvh264enc", "Intel Quick Sync", true),
     enc("vaapih264enc", "VA-API (alt)", true),
+    enc("mfh264enc", "Windows Media Foundation", true),
     enc("x264enc", "x264 (Software)", false),
+    // Die Installer bringen x264 (GPL) nicht mit; OpenH264 (BSD) ist dort die Software-Rückfallebene.
+    enc("openh264enc", "OpenH264 (Software)", false),
 ];
 
 pub const H265_ENCODERS: &[EncoderInfo] = &[
@@ -33,6 +36,7 @@ pub const H265_ENCODERS: &[EncoderInfo] = &[
     enc("vah265enc", "VA-API (Intel/AMD)", true),
     enc("qsvh265enc", "Intel Quick Sync", true),
     enc("vaapih265enc", "VA-API (alt)", true),
+    enc("mfh265enc", "Windows Media Foundation", true),
     enc("x265enc", "x265 (Software)", false),
 ];
 
@@ -155,6 +159,21 @@ pub fn encoder_props(factory: &str, bitrate_kbps: u32, gop_frames: u32) -> Vec<(
             p("gop-size", &g),
             p("b-frames", "0"),
             p("target-usage", "7"),
+        ],
+        "mfh264enc" | "mfh265enc" => vec![
+            p("rc-mode", "cbr"),
+            p("bitrate", &b),
+            p("gop-size", &g),
+            p("bframes", "0"),
+            p("low-latency", "true"),
+        ],
+        // OpenH264 rechnet in bit/s, alle anderen in kbit/s.
+        "openh264enc" => vec![
+            p("usage-type", "camera"),
+            p("rate-control", "bitrate"),
+            p("bitrate", &(u64::from(bitrate_kbps) * 1000).to_string()),
+            p("gop-size", &g),
+            p("complexity", "low"),
         ],
         "x264enc" => vec![
             p("tune", "zerolatency"),
@@ -393,8 +412,10 @@ mod tests {
     fn every_encoder_gets_low_latency_cbr_props() {
         for e in H264_ENCODERS.iter().chain(H265_ENCODERS) {
             let props = encoder_props(e.factory, 6000, 50);
-            assert!(props.iter().any(|(k, v)| k.contains("bitrate") && v == "6000"), "{}", e.factory);
-            let no_b = props.iter().any(|(k, v)| {
+            // openh264enc erwartet bit/s und kennt keine B-Frames
+            let rate = if e.factory == "openh264enc" { "6000000" } else { "6000" };
+            assert!(props.iter().any(|(k, v)| k.contains("bitrate") && v == rate), "{}", e.factory);
+            let no_b = e.factory == "openh264enc" || props.iter().any(|(k, v)| {
                 (*k == "bframes" || *k == "b-frames" || *k == "max-bframes") && v == "0"
                     || *k == "allow-frame-reordering" && v == "false"
                     || *k == "option-string" && v.contains("bframes=0")
