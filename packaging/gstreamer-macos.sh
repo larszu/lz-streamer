@@ -3,7 +3,7 @@
 # und ohne GPL-Teile in die App legen. Niemand muss vorher Homebrew oder GStreamer installieren.
 #
 #   packaging/gstreamer-macos.sh sdk                 → target/gstreamer/sdk (zum Bauen; gibt PKG_CONFIG_PATH aus)
-#   packaging/gstreamer-macos.sh bundle <App> <arch> → <App>/Contents/Frameworks/GStreamer.framework
+#   packaging/gstreamer-macos.sh bundle <App> <arch> → <App>/Contents/Frameworks/GStreamer
 #
 # Nicht mitgeliefert: die GPL-Pakete der Laufzeit (codecs-gpl, codecs-gpl-restricted, dvd: x264, x265,
 # a52dec, dtsdec, dvdread, resindvd) werden gar nicht erst übernommen; zusätzlich fliegt
