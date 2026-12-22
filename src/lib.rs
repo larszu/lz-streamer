@@ -9,6 +9,7 @@ pub mod asr;
 #[cfg(target_os = "macos")]
 pub mod au;
 pub mod audio;
+pub mod bundle;
 pub mod caps;
 pub mod caption_measure;
 pub mod channel;

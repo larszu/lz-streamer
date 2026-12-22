@@ -34,8 +34,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # macos-15: Apple Silicon. Kein Intel-DMG: ONNX Runtime (ort-sys) hat keine vorgebauten
+        # Bibliotheken für x86_64-apple-darwin.
         os: [macos-15, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
@@ -48,14 +52,33 @@ jobs:
           persist-credentials: false
       - name: AV2 reference tools
         run: python3 packaging/avm.py
-      - name: GStreamer (macOS)
+      - name: GStreamer-Pakete (macOS, Cache)
         if: runner.os == 'macOS'
-        run: brew install gstreamer ffmpeg
+        uses: actions/cache@v4
+        with:
+          path: target/gstreamer/cache
+          key: gstreamer-macos-${{ hashFiles('packaging/gstreamer-macos.sh') }}
+      - name: GStreamer (macOS, offizielle Laufzeit statt Homebrew)
+        if: runner.os == 'macOS'
+        run: |
+          # ffmpeg nur für die Tests, nicht im Paket
+          brew install ffmpeg
+          packaging/gstreamer-macos.sh sdk | tee target/gst-sdk.env
+          sdk="$PWD/target/gstreamer/sdk"
+          {
+            echo "PKG_CONFIG_LIBDIR=$sdk/lib/pkgconfig"
+            echo "PKG_CONFIG_PATH="
+            echo "RUSTFLAGS=-C link-arg=-Wl,-rpath,@executable_path/../Frameworks/GStreamer/lib"
+            echo "DYLD_FALLBACK_LIBRARY_PATH=$sdk/lib"
+            echo "GST_PLUGIN_SYSTEM_PATH_1_0=$sdk/lib/gstreamer-1.0"
+            echo "GST_PLUGIN_SCANNER_1_0=$sdk/libexec/gstreamer-1.0/gst-plugin-scanner"
+          } >> "$GITHUB_ENV"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
       - name: GStreamer (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev gstreamer1.0-tools gstreamer1.0-plugins-{base,good,bad,ugly} gstreamer1.0-libav ffmpeg
+          sudo apt-get install -y pkg-config libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev gstreamer1.0-tools gstreamer1.0-plugins-{base,good,bad,ugly} gstreamer1.0-libav ffmpeg python3-pil
       - run: cargo build --release --locked
       - name: Drittlizenzen aktuell
         if: runner.os == 'Linux'
@@ -93,20 +116,19 @@ jobs:
           cargo test --release --locked --test roundtrip portrait_and_landscape
           cargo test --release --locked --lib -- enhanced_rtmp_local_output av1flv av2::
           cargo test --release --locked --test roundtrip enhanced_rtmp_roundtrip
-      - name: Package macOS
+      - name: Package macOS (DMG mit GStreamer, Prüfung in sauberer Umgebung)
         if: runner.os == 'macOS'
         env:
           # Secret-Namen wie in lz-lizenz/docs/signierung.md; packaging/mac-signing.sh liest die Variablen links.
-          # Ohne MAC_CERT_P12_BASE64 signiert macos.sh ad hoc. Für das .pkg braucht die .p12 zusätzlich
-          # „Developer ID Installer“; MAC_APP_IDENTITY und MAC_INSTALLER_IDENTITY sind deren volle Namen.
+          # Ohne vollständige Secrets signiert macos.sh ad hoc und baut trotzdem. MAC_APP_IDENTITY ist der
+          # volle Name des Zertifikats „Developer ID Application: …“.
           MAC_CERTIFICATES_P12: ${{ secrets.MAC_CERT_P12_BASE64 }}
           MAC_P12_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
           MAC_APP_IDENTITY: ${{ secrets.MAC_APP_IDENTITY }}
-          MAC_INSTALLER_IDENTITY: ${{ secrets.MAC_INSTALLER_IDENTITY }}
           APPLE_API_P8: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-        run: packaging/macos.sh
+        run: env -u DYLD_FALLBACK_LIBRARY_PATH -u GST_PLUGIN_SYSTEM_PATH_1_0 -u GST_PLUGIN_SCANNER_1_0 packaging/macos.sh
       - if: runner.os == 'Linux'
         run: |
           packaging/linux.sh
@@ -116,9 +138,9 @@ jobs:
         with:
           name: lz-streamer-${{ runner.os }}-${{ runner.arch }}
           path: |
-            target/desktop/*.zip
-            target/desktop/*.pkg
+            target/desktop/*.dmg
             target/desktop/*.deb
+          retention-days: 1
           if-no-files-found: error
   release:
     needs: [version, windows, unix]
@@ -138,7 +160,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.version.outputs.tag }}
         run: |
-          test -s "dist/lz-streamer-${TAG#v}-macos-arm64.pkg"
+          test -s "dist/lz-streamer-${TAG#v}-macos-arm64.dmg"
           test -s "dist/lz-streamer-${TAG#v}-windows-x64-setup.exe"
           test -s "dist/lz-streamer-${TAG#v}-linux-amd64.deb"
           (cd dist && sha256sum -- * > SHA256SUMS)

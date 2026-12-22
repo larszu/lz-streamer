@@ -1,4 +1,12 @@
-## LZ Streamer 0.8.1
+## LZ Streamer 0.8.3
+
+- **Installer ohne Vorarbeit:** macOS als DMG für Apple-Chip, Windows-Setup ohne Administratorrechte. GStreamer ist in beiden enthalten, Homebrew oder eine GStreamer-Installation sind nicht mehr nötig.
+- Windows startet ohne Konsolenfenster und zeigt ein Symbol im Infobereich (Oberfläche öffnen, Streamer beenden). Startmenü- und Desktop-Verknüpfung, saubere Deinstallation.
+- Ein zweiter Start öffnet nur die Oberfläche der laufenden Instanz.
+- Mitgeliefert wird nur LGPL- und freizügig lizenzierter GStreamer-Code. Software-H.264 kommt auf macOS und Windows von OpenH264 bzw. Media Foundation statt x264; Hardware-Encoder haben weiter Vorrang. Halbbilder und H.264 mit 10 bit/4:2:2 brauchen x264 und gibt es deshalb nur unter Linux. Details: [docs/installer.md](https://github.com/larszu/lz-streamer/blob/v0.8.3/docs/installer.md)
+- Linux-Paket ohne Terminalfenster; x264 (gst-plugins-ugly) nur noch empfohlen statt vorausgesetzt.
+
+## Aus 0.8.1
 
 - Jedes Paket enthält LICENSE und THIRD_PARTY_NOTICES.txt mit allen mitgelieferten Fremdbestandteilen und ihren Lizenztexten. Die Weboberfläche zeigt die Liste unter Verwaltung → Benutzer → „Lizenzen von Drittanbietern“.
 - [Bedienungsanleitung](https://github.com/larszu/lz-streamer/blob/v0.8.1/docs/handbuch/README.md) auf Deutsch und Englisch mit Systemanforderungen.
@@ -15,8 +23,8 @@
 
 ## Installation
 
-- macOS auf Apple Silicon benötigt vorab GStreamer aus Homebrew (`brew install gstreamer`). PKG installieren und „LZ Streamer“ in Programme öffnen. Ohne Apple-Zertifikate im Build bleibt das Paket unnotarisiert.
-- Windows x64 benötigt [GStreamer MSVC 64 Bit](https://gstreamer.freedesktop.org/download/) mit vollständigem Plugin-Satz und dem bin-Ordner im PATH. Danach Setup ausführen.
-- Ubuntu 24.04 x86_64 mit `sudo apt install ./lz-streamer-0.8.1-linux-amd64.deb` installieren.
+- **macOS:** `lz-streamer-0.8.3-macos-arm64.dmg` (Apple-Chip) öffnen und „LZ Streamer“ auf „Programme“ ziehen. Ohne Apple-Notarisierung beim ersten Öffnen Rechtsklick → „Öffnen“ bzw. Systemeinstellungen → Datenschutz & Sicherheit → „Trotzdem öffnen“.
+- **Windows 10/11 x64:** `lz-streamer-0.8.3-windows-x64-setup.exe` doppelklicken. Ist das Setup unsigniert, bei SmartScreen „Weitere Informationen“ → „Trotzdem ausführen“.
+- **Ubuntu 24.04:** `lz-streamer-0.8.3-linux-amd64.deb` doppelklicken (App-Zentrum) oder `sudo apt install ./lz-streamer-0.8.3-linux-amd64.deb`.
 
-Die Oberfläche öffnet sich im Standardbrowser. Vor dem Wechsel von einer älteren Installation laufende Aufnahmen und Streams beenden. Im Schnellstart die Quelle prüfen und zuerst „Lokaler Test“ wählen.
+Die Oberfläche öffnet sich im Standardbrowser. Vor dem Wechsel von einer älteren Installation laufende Aufnahmen und Streams beenden. Auf dem Mac die alte Version aus „Programme“ ersetzen; eine per PKG installierte 0.8.1 wird dabei überschrieben.

@@ -10,19 +10,23 @@ Bestandteile; die Lizenz von LZ Streamer selbst steht in LICENSE.
 This file lists the third-party components shipped in the LZ Streamer packages, with their
 licences and licence texts. LZ Streamer's own licence is in LICENSE.
 
-NICHT MITGELIEFERT / NOT SHIPPED
-GStreamer (Kern, base, good, bad, ugly, libav) installiert der Nutzer selbst: macOS über
-Homebrew, Windows über das Installationsprogramm von gstreamer.freedesktop.org, Ubuntu über
-die Paketquellen (das .deb hängt davon ab). LZ Streamer lädt die GStreamer-Bibliotheken
-(LGPL-2.1-or-later) dynamisch und die Plugins zur Laufzeit über ihren Namen. Einzelne
-Plugins dieser Installation stehen unter anderen Lizenzen, z. B. x264enc und x265enc
-(GPL-2.0-or-later, in gst-plugins-ugly bzw. -bad) und gst-libav/FFmpeg (LGPL oder GPL je
-nach Bau). Sie gehören zur GStreamer-Installation des Nutzers, nicht zu LZ Streamer.
-GStreamer (core, base, good, bad, ugly, libav) is installed by the user. LZ Streamer loads
-the GStreamer libraries (LGPL-2.1-or-later) dynamically and plugins by name at run time.
-Some plugins of that installation use other licences, e.g. x264enc/x265enc (GPL-2.0-or-later)
-and gst-libav/FFmpeg (LGPL or GPL depending on the build). They are part of the user's
-GStreamer installation, not of LZ Streamer.
+GSTREAMER
+macOS-DMG und Windows-Setup enthalten die offizielle GStreamer-Laufzeit 1.26 von
+gstreamer.freedesktop.org als eigene dynamische Bibliotheken (Kern und Plugins
+LGPL-2.1-or-later, Abhängigkeiten unter LGPL, MIT, BSD, MPL-2.0 u. a.). Die GPL-Teile der
+Laufzeit (x264, x265, a52dec, dtsdec, dvdread, resindvd) werden nicht mitgeliefert;
+gst-libav/FFmpeg ist dort LGPL-2.1 gebaut. Die Lizenztexte aller mitgelieferten
+GStreamer-Bestandteile liegen im Paket: macOS LZ Streamer.app/Contents/Resources/gstreamer/
+licenses, Windows <Installationsordner>\share\licenses. Quelltext: https://gstreamer.freedesktop.org/src/
+und https://gitlab.freedesktop.org/gstreamer/cerbero (Bau der Laufzeit); auf Anfrage an
+lizenz@zumpelars.de stellen wir die Quellen der ausgelieferten Fassung drei Jahre lang bereit.
+Das Ubuntu-Paket liefert GStreamer nicht mit, es kommt über die Paketabhängigkeiten aus Ubuntu.
+The macOS DMG and Windows setup ship the official GStreamer 1.26 runtime as separate dynamic
+libraries (LGPL-2.1-or-later core and plugins; dependencies under LGPL, MIT, BSD, MPL-2.0 and
+others), without its GPL parts. Licence texts are in the package (see paths above). Source:
+gstreamer.freedesktop.org/src and the cerbero build recipes; on request (lizenz@zumpelars.de)
+we provide the sources of the shipped version for three years. The Ubuntu package depends on
+the distribution's GStreamer instead.
 
 ==============================================================================
 MITGELIEFERTE TEILE AUSSERHALB VON CARGO / BUNDLED NON-CARGO COMPONENTS

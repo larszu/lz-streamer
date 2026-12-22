@@ -189,6 +189,7 @@ fn load_config(path: &PathBuf) -> Result<Config> {
 }
 
 fn main() -> Result<()> {
+    lz_streamer::bundle::prepare();
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .with_writer(std::io::stderr)
@@ -334,6 +335,18 @@ fn main() -> Result<()> {
     }
 }
 
+async fn open_browser(url: &str) {
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(windows)]
+    let opener = "explorer.exe";
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let opener = "xdg-open";
+    if tokio::process::Command::new(opener).arg(url).status().await.is_err() {
+        tracing::warn!("Bitte im Browser öffnen: {url}");
+    }
+}
+
 #[tokio::main]
 async fn serve(port: u16, bind: String, cfg_path: PathBuf, autostart: bool, https: bool, osc: String, desktop: bool) -> Result<()> {
     let cfg = load_config(&cfg_path)?;
@@ -365,22 +378,21 @@ async fn serve(port: u16, bind: String, cfg_path: PathBuf, autostart: bool, http
         sup.start().await;
     }
     let addr = format!("{bind}:{port}");
-    let listener = tokio::net::TcpListener::bind(&addr).await.with_context(|| format!("Port {addr} belegt?"))?;
+    let listener = match tokio::net::TcpListener::bind(&addr).await {
+        Ok(l) => l,
+        // Doppelklick auf das Programmsymbol, obwohl es schon läuft: nur die Oberfläche öffnen.
+        Err(e) if desktop && e.kind() == std::io::ErrorKind::AddrInUse => {
+            tracing::info!("lz-streamer läuft bereits auf {addr}, öffne die Oberfläche");
+            open_browser(&format!("http://{addr}/")).await;
+            return Ok(());
+        }
+        Err(e) => return Err(e).with_context(|| format!("Port {addr} belegt?")),
+    };
     let https = https || ops.settings.lock().await.https;
     tracing::info!("lz-streamer auf {}://{addr} · Konfiguration {}", if https { "https" } else { "http" }, cfg_path.display());
     if desktop {
         let url = format!("{}://{addr}/", if https { "https" } else { "http" });
-        #[cfg(target_os = "macos")]
-        let opener = "open";
-        #[cfg(windows)]
-        let opener = "explorer.exe";
-        #[cfg(not(any(windows, target_os = "macos")))]
-        let opener = "xdg-open";
-        tokio::spawn(async move {
-            if tokio::process::Command::new(opener).arg(&url).status().await.is_err() {
-                tracing::warn!("Bitte im Browser öffnen: {url}");
-            }
-        });
+        tokio::spawn(async move { open_browser(&url).await });
     }
     let shutdown = {
         let sup = sup.clone();
