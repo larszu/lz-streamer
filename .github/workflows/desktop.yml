@@ -34,8 +34,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-15: Apple Silicon, macos-15-intel: Intel-DMG
-        os: [macos-15, macos-15-intel, ubuntu-24.04]
+        # macos-15: Apple Silicon. Kein Intel-DMG: ONNX Runtime (ort-sys) hat keine vorgebauten
+        # Bibliotheken für x86_64-apple-darwin.
+        os: [macos-15, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "13.0"
@@ -60,9 +61,8 @@ jobs:
       - name: GStreamer (macOS, offizielle Laufzeit statt Homebrew)
         if: runner.os == 'macOS'
         run: |
-          # ffmpeg nur für die Tests, nicht im Paket. Auf dem Intel-Runner baut Homebrew ffmpeg aus dem
-          # Quelltext (über eine Stunde); dort wird nur gebaut und paketiert, getestet auf Apple Silicon.
-          if [[ "$RUNNER_ARCH" == ARM64 ]]; then brew install ffmpeg; fi
+          # ffmpeg nur für die Tests, nicht im Paket
+          brew install ffmpeg
           packaging/gstreamer-macos.sh sdk | tee target/gst-sdk.env
           sdk="$PWD/target/gstreamer/sdk"
           {
@@ -84,7 +84,6 @@ jobs:
         if: runner.os == 'Linux'
         run: python3 scripts/drittlizenzen/erzeugen.py --pruefen
       - name: AV2 export from a local recording
-        if: runner.os != 'macOS' || runner.arch == 'ARM64'
         run: |
           target/release/lz-streamer --version
           ffmpeg -v error -f lavfi -i testsrc2=size=480x270:rate=25 -t 1.2 -c:v libx264 target/preview.mp4
@@ -162,7 +161,6 @@ jobs:
           TAG: ${{ needs.version.outputs.tag }}
         run: |
           test -s "dist/lz-streamer-${TAG#v}-macos-arm64.dmg"
-          test -s "dist/lz-streamer-${TAG#v}-macos-x64.dmg"
           test -s "dist/lz-streamer-${TAG#v}-windows-x64-setup.exe"
           test -s "dist/lz-streamer-${TAG#v}-linux-amd64.deb"
           (cd dist && sha256sum -- * > SHA256SUMS)

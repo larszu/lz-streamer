@@ -19,7 +19,6 @@ Upgrading from 0.6.1 or earlier? Stop streams and recordings and [back up your s
 | Operating system | Package | Installation |
 | --- | --- | --- |
 | macOS (Apple silicon) | [Download DMG](https://github.com/larszu/lz-streamer/releases/download/v0.8.3/lz-streamer-0.8.3-macos-arm64.dmg) | Drag “LZ Streamer” to Applications. |
-| macOS (Intel) | [Download DMG](https://github.com/larszu/lz-streamer/releases/download/v0.8.3/lz-streamer-0.8.3-macos-x64.dmg) | Drag “LZ Streamer” to Applications. |
 | Windows 10/11 (x64) | [Download setup EXE](https://github.com/larszu/lz-streamer/releases/download/v0.8.3/lz-streamer-0.8.3-windows-x64-setup.exe) | Double-click; no administrator rights needed. |
 | Ubuntu 24.04 (amd64) | [Download DEB](https://github.com/larszu/lz-streamer/releases/download/v0.8.3/lz-streamer-0.8.3-linux-amd64.deb) | Double-click (App Center) or install with apt |
 
@@ -38,7 +37,7 @@ The interface opens in the default browser. Streaming continues after you close 
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
 | Operating system | macOS 13 or later | Windows 10 or 11, 64-bit (not tested on real hardware) | Ubuntu 24.04; other distributions not tested |
-| Processor | Apple silicon or Intel | x64; no Arm package | x86_64 (amd64) |
+| Processor | Apple silicon (no Intel build) | x64; no Arm package | x86_64 (amd64) |
 | GStreamer | included (1.26) | included (1.26) | 1.24 or later via package dependencies |
 
 Memory: no measured minimum. GPU: optional, used for VideoToolbox, NVENC, Quick Sync/VA-API or AMF; otherwise OpenH264 (macOS, Windows) or x264 (Linux) on the CPU. Capture: DeckLink/UltraStudio with Blackmagic Desktop Video, USB/UVC up to 1080p60, files or network sources. Browser: a current desktop browser (tested with Chromium). Run the local test with your format before a production.

@@ -9,7 +9,7 @@ LZ Streamer takes a video signal, encodes it on this computer and sends it via S
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
 | Operating system | macOS 13 or later | Windows 10 or 11, 64-bit | Ubuntu 24.04 |
-| Processor | Apple silicon or Intel | x64 | x86_64 (amd64) |
+| Processor | Apple silicon (no Intel build) | x64 | x86_64 (amd64) |
 | GStreamer | included in the app | included in the setup | installed through the .deb dependencies (1.24 or later) |
 | Tested | build and tests on macOS 15 (GitHub Actions), measurements on a MacBook Pro M1 Pro | build and program start on Windows Server (GitHub Actions); not tested on Windows 10/11 | build, tests and package installation on Ubuntu 24.04 (GitHub Actions) |
 
@@ -24,7 +24,7 @@ LZ Streamer takes a video signal, encodes it on this computer and sends it via S
 
 | System | Package | Start |
 | --- | --- | --- |
-| macOS | `lz-streamer-<version>-macos-arm64.dmg` (Apple silicon) or `…-macos-x64.dmg` (Intel), drag to Applications | Open “LZ Streamer” in Applications. The menu bar shows “LZ Streamer” with “Oberfläche öffnen” (open interface) and “Streamer beenden” (quit). |
+| macOS | `lz-streamer-<version>-macos-arm64.dmg` (Apple silicon), drag to Applications | Open “LZ Streamer” in Applications. The menu bar shows “LZ Streamer” with “Oberfläche öffnen” (open interface) and “Streamer beenden” (quit). |
 | Windows | `lz-streamer-<version>-windows-x64-setup.exe`, no administrator rights needed | “LZ Streamer” in the Start menu or on the desktop. A notification-area icon offers “Oberfläche öffnen” (open interface) and “Streamer beenden” (quit). |
 | Linux | double-click `lz-streamer-<version>-linux-amd64.deb` or `sudo apt install ./…deb` | “LZ Streamer” in the application menu; “Streamer beenden” in the icon’s context menu. |
 

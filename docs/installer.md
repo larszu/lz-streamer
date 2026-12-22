@@ -5,7 +5,6 @@ Ziel: herunterladen, doppelklicken, läuft. Kein Terminal, kein Homebrew, keine 
 | System | Datei | Inhalt | Prüfung |
 | --- | --- | --- | --- |
 | macOS Apple-Chip | `lz-streamer-<v>-macos-arm64.dmg` | App mit GStreamer 1.26 (offizielle Laufzeit von gstreamer.freedesktop.org) in `Contents/Frameworks/GStreamer`, Menüleisten-Starter | CI: `packaging/macos-check.sh` startet die App mit leerem PATH ohne Homebrew und ohne `DYLD_*`, prüft jede Bibliothek per `otool -L` (nur Bündel und System) und dass jedes Plugin aus dem Bündel lädt |
-| macOS Intel | `lz-streamer-<v>-macos-x64.dmg` | wie oben, für x86_64 | wie oben auf `macos-15-intel` |
 | Windows x64 | `lz-streamer-<v>-windows-x64-setup.exe` | Inno Setup, Installation ohne Adminrechte nach `%LOCALAPPDATA%\Programs\LZ Streamer`, Startmenü- und Desktop-Verknüpfung, Starter „LZ Streamer.exe“ mit Symbol im Infobereich (keine Konsole), GStreamer 1.26 MSVC in `bin`, `lib\gstreamer-1.0` | CI: `packaging/windows-bundle.ps1` prüft mit PATH ohne GStreamer, dann stille Installation, Start der Weboberfläche, Deinstallation |
 | Ubuntu 24.04 | `lz-streamer-<v>-linux-amd64.deb` | Programm und zwei Rust-Plugins; GStreamer kommt über die Paketabhängigkeiten aus Ubuntu | CI: `dpkg -i` und `lz-streamer --version` |
 
@@ -33,3 +32,7 @@ Die Lizenztexte der offiziellen GStreamer-Laufzeit und ihrer Abhängigkeiten ste
 - **Windows:** Mit den `AZURE_*`-Secrets (Azure Artifact Signing) werden Programme und Setup signiert, sonst bleibt alles unsigniert.
 
 Ohne Signatur fragt macOS beim ersten Öffnen nach (Rechtsklick → Öffnen bzw. „Trotzdem öffnen“), Windows SmartScreen ebenso („Weitere Informationen“ → „Trotzdem ausführen“).
+
+## Kein Intel-Mac
+
+ONNX Runtime (über `ort-sys`, für Rauschunterdrückung und Untertitel) liefert keine vorgebauten Bibliotheken für `x86_64-apple-darwin`; der Bau bricht dort ab. Ein Intel-DMG bräuchte ONNX Runtime aus dem Quelltext oder einen Bau ohne diese Funktionen.

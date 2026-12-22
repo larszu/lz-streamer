@@ -9,7 +9,7 @@ LZ Streamer nimmt ein Videosignal entgegen, kodiert es auf diesem Rechner und se
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
 | Betriebssystem | macOS 13 oder neuer | Windows 10 oder 11, 64 Bit | Ubuntu 24.04 |
-| Prozessor | Apple Silicon oder Intel | x64 | x86_64 (amd64) |
+| Prozessor | Apple Silicon (kein Intel-Paket) | x64 | x86_64 (amd64) |
 | GStreamer | in der App enthalten | im Setup enthalten | über die Abhängigkeiten des .deb-Pakets (ab 1.24) |
 | Geprüft | Bau und Tests auf macOS 15 (GitHub Actions), Messungen auf MacBook Pro M1 Pro | Bau und Programmstart auf Windows Server (GitHub Actions); auf Windows 10/11 nicht geprüft | Bau, Tests und Paketinstallation auf Ubuntu 24.04 (GitHub Actions) |
 
@@ -24,7 +24,7 @@ LZ Streamer nimmt ein Videosignal entgegen, kodiert es auf diesem Rechner und se
 
 | System | Paket | Start |
 | --- | --- | --- |
-| macOS | `lz-streamer-<version>-macos-arm64.dmg` (Apple-Chip) bzw. `…-macos-x64.dmg` (Intel): „LZ Streamer“ auf „Programme“ ziehen | „LZ Streamer“ in Programme öffnen. In der Menüleiste erscheint „LZ Streamer“ mit „Oberfläche öffnen“ und „Streamer beenden“. |
+| macOS | `lz-streamer-<version>-macos-arm64.dmg` (Apple-Chip): „LZ Streamer“ auf „Programme“ ziehen | „LZ Streamer“ in Programme öffnen. In der Menüleiste erscheint „LZ Streamer“ mit „Oberfläche öffnen“ und „Streamer beenden“. |
 | Windows | `lz-streamer-<version>-windows-x64-setup.exe`, ohne Administratorrechte | „LZ Streamer“ im Startmenü oder auf dem Desktop. Im Infobereich der Taskleiste erscheint ein Symbol mit „Oberfläche öffnen“ und „Streamer beenden“. |
 | Linux | Doppelklick auf `lz-streamer-<version>-linux-amd64.deb` oder `sudo apt install ./…deb` | „LZ Streamer“ im Anwendungsmenü; „Streamer beenden“ im Kontextmenü des Symbols. |
 

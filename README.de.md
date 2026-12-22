@@ -26,7 +26,6 @@
 | System | Installer | Installation |
 | --- | --- | --- |
 | macOS mit Apple-Chip | [DMG laden](https://github.com/larszu/lz-streamer/releases/download/v0.8.3/lz-streamer-0.8.3-macos-arm64.dmg) | DMG öffnen, „LZ Streamer“ auf „Programme“ ziehen. |
-| macOS mit Intel-Prozessor | [DMG laden](https://github.com/larszu/lz-streamer/releases/download/v0.8.3/lz-streamer-0.8.3-macos-x64.dmg) | wie oben |
 | Windows 10/11 x64 | [Setup laden](https://github.com/larszu/lz-streamer/releases/download/v0.8.3/lz-streamer-0.8.3-windows-x64-setup.exe) | Doppelklick, ohne Administratorrechte. Legt Startmenü- und Desktop-Verknüpfung an. |
 | Ubuntu 24.04 amd64 | [Debian-Paket laden](https://github.com/larszu/lz-streamer/releases/download/v0.8.3/lz-streamer-0.8.3-linux-amd64.deb) | Doppelklick öffnet das App-Zentrum, oder `sudo apt install ./lz-streamer-0.8.3-linux-amd64.deb`. |
 
@@ -43,7 +42,7 @@ GStreamer ist in den Installern für macOS und Windows enthalten, vorher muss ni
 | | macOS | Windows | Linux |
 | --- | --- | --- | --- |
 | Betriebssystem | macOS 13 oder neuer | Windows 10 oder 11, 64 Bit (auf echter Hardware nicht geprüft) | Ubuntu 24.04; andere Distributionen nicht geprüft |
-| Prozessor | Apple Silicon oder Intel | x64; kein Paket für Arm | x86_64 (amd64) |
+| Prozessor | Apple Silicon (kein Intel-Paket) | x64; kein Paket für Arm | x86_64 (amd64) |
 | GStreamer | im Installer (1.26) | im Installer (1.26) | ab 1.24 über die Paketabhängigkeiten |
 
 Arbeitsspeicher: keine gemessene Mindestangabe. Grafikkarte: optional für VideoToolbox, NVENC, Quick Sync/VA-API oder AMF, sonst kodiert OpenH264 (macOS, Windows) bzw. x264 (Linux) auf dem Prozessor. Eingang: DeckLink/UltraStudio mit Blackmagic Desktop Video, USB/UVC bis 1080p60, Dateien oder Netzwerkquellen. Browser: ein aktueller Desktop-Browser (geprüft mit Chromium). Vor einer Produktion den lokalen Test mit dem geplanten Format laufen lassen.

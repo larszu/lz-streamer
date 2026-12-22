@@ -1,6 +1,6 @@
 ## LZ Streamer 0.8.3
 
-- **Installer ohne Vorarbeit:** macOS als DMG für Apple-Chip und Intel, Windows-Setup ohne Administratorrechte. GStreamer ist in beiden enthalten, Homebrew oder eine GStreamer-Installation sind nicht mehr nötig.
+- **Installer ohne Vorarbeit:** macOS als DMG für Apple-Chip, Windows-Setup ohne Administratorrechte. GStreamer ist in beiden enthalten, Homebrew oder eine GStreamer-Installation sind nicht mehr nötig.
 - Windows startet ohne Konsolenfenster und zeigt ein Symbol im Infobereich (Oberfläche öffnen, Streamer beenden). Startmenü- und Desktop-Verknüpfung, saubere Deinstallation.
 - Ein zweiter Start öffnet nur die Oberfläche der laufenden Instanz.
 - Mitgeliefert wird nur LGPL- und freizügig lizenzierter GStreamer-Code. Software-H.264 kommt auf macOS und Windows von OpenH264 bzw. Media Foundation statt x264; Hardware-Encoder haben weiter Vorrang. Halbbilder und H.264 mit 10 bit/4:2:2 brauchen x264 und gibt es deshalb nur unter Linux. Details: [docs/installer.md](https://github.com/larszu/lz-streamer/blob/v0.8.3/docs/installer.md)
@@ -23,7 +23,7 @@
 
 ## Installation
 
-- **macOS:** `lz-streamer-0.8.3-macos-arm64.dmg` (Apple-Chip) oder `lz-streamer-0.8.3-macos-x64.dmg` (Intel) öffnen und „LZ Streamer“ auf „Programme“ ziehen. Ohne Apple-Notarisierung beim ersten Öffnen Rechtsklick → „Öffnen“ bzw. Systemeinstellungen → Datenschutz & Sicherheit → „Trotzdem öffnen“.
+- **macOS:** `lz-streamer-0.8.3-macos-arm64.dmg` (Apple-Chip) öffnen und „LZ Streamer“ auf „Programme“ ziehen. Ohne Apple-Notarisierung beim ersten Öffnen Rechtsklick → „Öffnen“ bzw. Systemeinstellungen → Datenschutz & Sicherheit → „Trotzdem öffnen“.
 - **Windows 10/11 x64:** `lz-streamer-0.8.3-windows-x64-setup.exe` doppelklicken. Ist das Setup unsigniert, bei SmartScreen „Weitere Informationen“ → „Trotzdem ausführen“.
 - **Ubuntu 24.04:** `lz-streamer-0.8.3-linux-amd64.deb` doppelklicken (App-Zentrum) oder `sudo apt install ./lz-streamer-0.8.3-linux-amd64.deb`.
 
