@@ -43,18 +43,27 @@ fn decode(port: u16, frames: Arc<AtomicU64>, stop: Arc<AtomicBool>) -> std::thre
         d.output = OutputKind::None;
         let mut base = 0;
         while !stop.load(Ordering::Relaxed) {
-            let Ok(mut ch) = Channel::start_decoder(&d, &ChannelOptions::default()) else {
-                std::thread::sleep(Duration::from_millis(300));
-                continue;
+            let mut ch = match Channel::start_decoder(&d, &ChannelOptions::default()) {
+                Ok(ch) => ch,
+                Err(err) => {
+                    eprintln!("Decoder {port}: Start fehlgeschlagen: {err:#}");
+                    std::thread::sleep(Duration::from_millis(300));
+                    continue;
+                }
             };
             let mut last = (0, Instant::now());
             while !stop.load(Ordering::Relaxed) {
                 for m in ch.poll() {
-                    if let ChildMsg::Status(s) = m {
-                        if s.frames > last.0 {
-                            last = (s.frames, Instant::now());
+                    match m {
+                        ChildMsg::Status(s) => {
+                            if s.frames > last.0 {
+                                last = (s.frames, Instant::now());
+                            }
+                            frames.store(base + s.frames, Ordering::Relaxed);
                         }
-                        frames.store(base + s.frames, Ordering::Relaxed);
+                        ChildMsg::Event { level, text } => eprintln!("Decoder {port} [{level}]: {text}"),
+                        ChildMsg::Fatal { text } => eprintln!("Decoder {port} [fatal]: {text}"),
+                        _ => {}
                     }
                 }
                 // Encoder weg: neu verbinden
@@ -104,7 +113,23 @@ async fn two_channels_1080p50_and_crash_isolation() {
     let (f1, f2): (Arc<AtomicU64>, Arc<AtomicU64>) = Default::default();
     let d1 = decode(p1, f1.clone(), stop.clone());
     let d2 = decode(p2, f2.clone(), stop.clone());
-    wait("beide Kanäle liefern Bilder", 30, || f1.load(Ordering::Relaxed) > 100 && f2.load(Ordering::Relaxed) > 100).await;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while f1.load(Ordering::Relaxed) <= 100 || f2.load(Ordering::Relaxed) <= 100 {
+        if Instant::now() >= deadline {
+            let frames = (f1.load(Ordering::Relaxed), f2.load(Ordering::Relaxed));
+            let main = sup.snapshot().await;
+            let extra = get_json(&r, "/api/channels").await;
+            eprintln!("Frame-Zähler {frames:?}; Hauptkanal: {main:?}; Zusatzkanal: {extra}");
+            // Auch nach einem fehlgeschlagenen Start die nativen Decoder-Threads
+            // und die Kanalprozesse kontrolliert beenden, bevor der Test panikt.
+            stop.store(true, Ordering::Relaxed);
+            let _ = r.clone().oneshot(Request::post("/api/channels/0/stop").body(Body::empty()).unwrap()).await;
+            sup.stop().await;
+            let _ = (d1.join(), d2.join());
+            panic!("Zeit abgelaufen: beide Kanäle liefern Bilder ({frames:?})");
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
 
     // gemeinsame API: der zweite Kanal mit eigenem Prozess und 1080p50
     let list = get_json(&r, "/api/channels").await;
