@@ -135,28 +135,24 @@ M="$HOME/Library/Application Support/lz-streamer/modelle/ggml-small.bin"
 
 ## Untertiteldateien zur Aufnahme (U5)
 
-Stand: 05.11.2026. Neben jedem Aufnahme-Segment entstehen `.srt` und `.vtt`, die beim Mitschnitt fortlaufend neu geschrieben werden.
-- **Beginn einer Zeile:** Die Zeit stammt nicht aus der Einspeisung, sondern aus dem fertigen 608-Strom. `tttocea608` → `cea608tojson` meldet, wann die Zeile sichtbar wird.
-- **Ende einer Zeile:** die eingespeiste Anzeigedauer, spätestens die nächste Zeile.
+Stand: 23.12.2026 (Kandidat, nicht veröffentlicht). Neben jedem Aufnahme-Segment entstehen `.srt` und `.vtt`, die beim Mitschnitt fortlaufend neu geschrieben werden.
+- **Beginn einer Zeile:** H.264/H.265 werden hinter dem SEI-Inserter am kodierten Bild zurückgelesen (`h264ccextractor`/`h265ccextractor` → `ccconverter` → `cea608tojson`). Damit gehen auch die tatsächlichen Verzögerungen durch `cccombiner`/Encoder ein. Der frühere Rücklesepfad vor dem Inserter lag für spätere Zeilen bis über 200 ms vor der Aufnahme.
+- **Ende einer Zeile:** wie bisher die eingespeiste Anzeigedauer, spätestens die nächste Zeile. Ein exakter Abgleich der Endzeiten ist noch offen; FFmpeg kann eine andere Lösch- bzw. Restdauer melden.
 - **Bezugspunkt:** der Segmentbeginn (`running-time` aus `splitmuxsink-fragment-opened`).
 
-Abgleich mit den 608-Untertiteln, die ffmpeg (`movie=…[out0+subcc]`) aus der Aufnahme liest, Pop-on, 25p:
+Messung des Zeilenbeginns mit 25p, drei Pop-on-Zeilen, FFmpeg `movie=…[out0+subcc]` aus der gespeicherten TS-Datei. Baseline H.264: −13/+227/+227 ms. Eine separate GStreamer-Auslesung derselben Datei nach dem Mux bestätigt die FFmpeg-Anzeigezeiten. Nach dem Wechsel zum kodierten Rücklesepfad:
 
-| Zeile | Abweichung ffmpeg − Datei |
+| Codec | Abweichung FFmpeg − SRT |
 |---|---|
-| erste | −68 … −9 ms |
-| ab der zweiten | +148 … +229 ms |
+| H.264 | −6 / −6 / −6 ms (zwei Durchläufe) |
+| H.265 | −5 / −5 / −5 ms |
 
-**Bewertung:**
-- Ab der zweiten Zeile setzt ffmpeg Beginn *und* Ende gleichmäßig rund 150–230 ms später als `cea608tojson`.
-- VLC 3.0.24 bietet in der Aufnahme CC1–CC4 als Untertitelspuren an. Kopflos lässt sich die 608-Spur aber nicht einblenden: Beim Umkodieren (`soverlay`) fehlen die CC-Spuren, Schnappschüsse brauchen das Videofenster. Der Bildvergleich in VLC ist darum offen.
-- Die Abnahme „< 200 ms“ ist damit gegenüber ffmpeg nicht sicher erreicht.
-- Bei 50p und Zeilen im 2-s-Abstand liest ffmpeg nur jede zweite Zeile, teils ohne Zeilenanfang; `cea608tojson` und die `.srt` haben alle Zeilen. Welche Seite recht hat, zeigt erst der Abgleich in VLC.
+Die Regression fordert nun strikt `< 200 ms` für jeden Zeilenbeginn, bei identischen SRT-/VTT-Startzeiten und Texten. Zweite Sprache CC3 und HLS-WebVTT-Segmentzuordnung wurden ebenfalls mit realem lokalem Stream geprüft. Die visuelle VLC-Abnahme und Endzeiten sind damit nicht automatisch belegt. Bei 50p und kurzen Zeilenabständen besteht außerdem die ältere FFmpeg-Auslesebesonderheit (teilweise jede zweite Zeile); dies wird nicht als bestanden behauptet.
 
-**Nicht umgesetzt:**
+**Noch offen:**
 - `.scc`
-- **SDI-Untertitel:** Sie kommen ohne Text-Zweig und landen nicht in den Dateien.
-- **WebVTT-Spur in HLS:** Sie kommt mit der HLS-Ausgabe (#23).
+- **SDI-Untertitel:** Ohne Text-Zweig gelangen sie nicht in die Dateien.
+- VLC-Bildvergleich, insbesondere Roll-up/kurze Abstände und Löschzeitpunkte.
 
 ## Zweite Untertitelsprache (U6)
 

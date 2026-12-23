@@ -436,6 +436,20 @@ pub fn encoder_description(cfg: &EncoderConfig, parts: &EncoderParts) -> String 
     d.extend(crate::hls::rung_branches(cfg, rung_src, parts.encoder, &rung_tail));
     if let Some(b) = caption_branch(cfg) {
         d.push(b);
+        // Decode the captions from the same encoded pictures that reach the
+        // recording/HLS outputs, not the earlier caption-generator timestamps.
+        if !av1 && (cfg.record.enabled || cfg.hls.enabled && !cfg.hls.dir.trim().is_empty()) {
+            let extractor = cc_extractor(cfg.video.codec);
+            let readback = |suffix: &str, field: u8| format!(
+                "ve. ! queue leaky=downstream max-size-buffers=0 max-size-bytes=0 max-size-time=2000000000 \
+                 ! {extractor} ! ccconverter ! closedcaption/x-cea-608,format=raw,field={field} \
+                 ! cea608tojson name=encjson{suffix} unbuffered=true ! appsink name=enccc{suffix} sync=false async=false"
+            );
+            d.push(readback("", 0));
+            if cfg.captions.second_active() {
+                d.push(readback("2", 1));
+            }
+        }
     }
     // Mit DVB-Untertiteln oder ST 2038 hat das Bild eine feste PID und trägt die PCR (siehe `dvb_branch`)
     let fixed_pcr = cfg.captions.dvb.enabled && caption_branch(cfg).is_some() || cfg.anc.st2038;
@@ -728,13 +742,13 @@ pub fn dvb_branch(cfg: &EncoderConfig, n: &str) -> Option<String> {
 /// Bei SDI hängt die Meta schon am Bild (`output-cc=true`), dann kein Zweig.
 pub fn caption_branch(cfg: &EncoderConfig) -> Option<String> {
     let c = &cfg.captions;
-    // Je Sprache: tttocea608 → 608 (raw); mit Aufnahme zurückgelesen, damit die
-    // Untertiteldateien die Anzeigezeiten tragen. Zwei Sprachen: cea608mux legt
+    // Je Sprache: tttocea608 → 608 (raw); H.264/H.265 werden am kodierten
+    // Ausgang zurückgelesen. Zwei Sprachen: cea608mux legt
     // die zweite auf CC3 (Feld 2).
     let second = c.second_active();
     let lang = |n: &str, src: &str, pad: &str| {
-        // zurücklesen für die Dateien neben der Aufnahme und für HLS-WebVTT
-        let (tap, side) = if cfg.record.enabled || cfg.hls.enabled && !cfg.hls.dir.trim().is_empty() {
+        // AV1 hat keinen 608-Inserter; bisherigen Text-Rücklesepfad erhalten.
+        let (tap, side) = if cfg.video.codec == Codec::Av1 && (cfg.record.enabled || cfg.hls.enabled && !cfg.hls.dir.trim().is_empty()) {
             (
                 format!("tee name=ccrt{n} ! "),
                 format!(
@@ -927,7 +941,8 @@ mod tests {
         assert!(!encoder_description(&cfg, &parts(&ResolvedInput::Test)).contains("encjson"));
         cfg.record.enabled = true;
         let d = encoder_description(&cfg, &parts(&ResolvedInput::Test));
-        assert!(d.contains("tee name=ccrt ! queue") && d.contains("ccrt. ! queue leaky=downstream"), "{d}");
+        assert!(d.contains("ve. ! queue leaky=downstream") && d.contains("h264ccextractor ! ccconverter ! closedcaption/x-cea-608,format=raw,field=0"), "{d}");
+        assert!(!d.contains("tee name=ccrt"), "{d}");
         assert!(d.contains("cea608tojson name=encjson unbuffered=true ! appsink name=enccc"));
     }
 
