@@ -1,4 +1,8 @@
-## LZ Streamer 0.8.3
+## LZ Streamer 0.8.4
+
+- Die Mac-App ist mit Developer ID signiert und von Apple notarisiert. Sie öffnet mit normalem Doppelklick, der Umweg über Rechtsklick → „Öffnen“ entfällt.
+
+## Aus 0.8.3
 
 - **Installer ohne Vorarbeit:** macOS als DMG für Apple-Chip, Windows-Setup ohne Administratorrechte. GStreamer ist in beiden enthalten, Homebrew oder eine GStreamer-Installation sind nicht mehr nötig.
 - Windows startet ohne Konsolenfenster und zeigt ein Symbol im Infobereich (Oberfläche öffnen, Streamer beenden). Startmenü- und Desktop-Verknüpfung, saubere Deinstallation.
@@ -23,8 +27,8 @@
 
 ## Installation
 
-- **macOS:** `lz-streamer-0.8.3-macos-arm64.dmg` (Apple-Chip) öffnen und „LZ Streamer“ auf „Programme“ ziehen. Ohne Apple-Notarisierung beim ersten Öffnen Rechtsklick → „Öffnen“ bzw. Systemeinstellungen → Datenschutz & Sicherheit → „Trotzdem öffnen“.
-- **Windows 10/11 x64:** `lz-streamer-0.8.3-windows-x64-setup.exe` doppelklicken. Ist das Setup unsigniert, bei SmartScreen „Weitere Informationen“ → „Trotzdem ausführen“.
-- **Ubuntu 24.04:** `lz-streamer-0.8.3-linux-amd64.deb` doppelklicken (App-Zentrum) oder `sudo apt install ./lz-streamer-0.8.3-linux-amd64.deb`.
+- **macOS:** `lz-streamer-0.8.4-macos-arm64.dmg` (Apple-Chip) öffnen und „LZ Streamer“ auf „Programme“ ziehen. Die App ist signiert und von Apple notarisiert.
+- **Windows 10/11 x64:** `lz-streamer-0.8.4-windows-x64-setup.exe` doppelklicken. Ist das Setup unsigniert, bei SmartScreen „Weitere Informationen“ → „Trotzdem ausführen“.
+- **Ubuntu 24.04:** `lz-streamer-0.8.4-linux-amd64.deb` doppelklicken (App-Zentrum) oder `sudo apt install ./lz-streamer-0.8.4-linux-amd64.deb`.
 
 Die Oberfläche öffnet sich im Standardbrowser. Vor dem Wechsel von einer älteren Installation laufende Aufnahmen und Streams beenden. Auf dem Mac die alte Version aus „Programme“ ersetzen; eine per PKG installierte 0.8.1 wird dabei überschrieben.

@@ -22,7 +22,7 @@ Upgrading from 0.6.1 or earlier? Stop streams and recordings and [back up your s
 | Windows 10/11 (x64) | [Download setup EXE](https://github.com/larszu/lz-streamer/releases/download/v0.8.3/lz-streamer-0.8.3-windows-x64-setup.exe) | Double-click; no administrator rights needed. |
 | Ubuntu 24.04 (amd64) | [Download DEB](https://github.com/larszu/lz-streamer/releases/download/v0.8.3/lz-streamer-0.8.3-linux-amd64.deb) | Double-click (App Center) or install with apt |
 
-The macOS and Windows installers include GStreamer; nothing has to be installed first. Until the builds are notarized/signed, macOS asks once to confirm (right-click → Open, or System Settings → Privacy & Security → Open Anyway) and Windows SmartScreen asks once (More info → Run anyway). [What the installers contain](docs/installer.md).
+The macOS and Windows installers include GStreamer; nothing has to be installed first. The macOS app is signed and notarized by Apple. The Windows installer is unsigned, so SmartScreen asks once (More info → Run anyway). [What the installers contain](docs/installer.md).
 
 For Ubuntu, use the actual filename of the downloaded package:
 

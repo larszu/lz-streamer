@@ -28,7 +28,7 @@ LZ Streamer takes a video signal, encodes it on this computer and sends it via S
 | Windows | `lz-streamer-<version>-windows-x64-setup.exe`, no administrator rights needed | “LZ Streamer” in the Start menu or on the desktop. A notification-area icon offers “Oberfläche öffnen” (open interface) and “Streamer beenden” (quit). |
 | Linux | double-click `lz-streamer-<version>-linux-amd64.deb` or `sudo apt install ./…deb` | “LZ Streamer” in the application menu; “Streamer beenden” in the icon’s context menu. |
 
-Packages are on the [releases page](https://github.com/larszu/lz-streamer/releases). The Mac installer is not notarized. The interface opens in the default browser at [http://127.0.0.1:4200](http://127.0.0.1:4200). The service keeps running when you close the browser window.
+Packages are on the [releases page](https://github.com/larszu/lz-streamer/releases). The Mac app is signed and notarized by Apple. The interface opens in the default browser at [http://127.0.0.1:4200](http://127.0.0.1:4200). The service keeps running when you close the browser window.
 
 ## The interface
 
