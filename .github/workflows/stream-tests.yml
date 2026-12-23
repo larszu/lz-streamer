@@ -27,7 +27,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: GStreamer/gst-plugins-rs
-          ref: 1afff3711855238433862c0ce3bf34918e500386 # upstream 0.15.4 release commit
+          ref: c164a6696fcb0408f72a108e5f35ec25eb047464 # upstream 0.15.4+fixup (Cargo.lock for published crate deps)
           path: target/gst-rs
           persist-credentials: false
       - name: GStreamer Rust plugins
