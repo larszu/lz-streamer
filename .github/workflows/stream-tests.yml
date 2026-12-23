@@ -1,0 +1,56 @@
+name: Stream- und Timingtests
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/stream-tests.yml'
+      - 'Cargo.*'
+      - 'src/**'
+      - 'tests/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  streams:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [channels, plugin, roundtrip]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: GStreamer und Testwerkzeuge
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev gstreamer1.0-tools gstreamer1.0-plugins-{base,good,bad,ugly} gstreamer1.0-libav ffmpeg python3-pil
+      - uses: actions/checkout@v5
+        with:
+          repository: GStreamer/gst-plugins-rs
+          ref: 49e4a1438dd8ff1c3c7be07e48c95a02b20a0707
+          path: target/gst-rs
+          persist-credentials: false
+      - name: GStreamer Rust plugins
+        run: |
+          rustup toolchain install 1.85.1 --profile minimal
+          cargo +1.85.1 build --manifest-path target/gst-rs/Cargo.toml --release --locked -p gst-plugin-fallbackswitch -p gst-plugin-audiofx
+          mkdir -p target/plugins
+          cp target/gst-rs/target/release/libgst{fallbackswitch,rsaudiofx}.so target/plugins/
+          echo "GST_PLUGIN_PATH=$PWD/target/plugins" >> "$GITHUB_ENV"
+      - name: Tests kompilieren
+        run: cargo test --release --locked --test ${{ matrix.suite }} --no-run
+      - name: Laufzeit und Last protokollieren
+        run: |
+          nproc
+          uptime
+          free -h
+          gst-inspect-1.0 --version
+          gst-inspect-1.0 srtsink >/dev/null
+          gst-inspect-1.0 x264enc >/dev/null
+          gst-inspect-1.0 fallbackswitch >/dev/null
+          gst-inspect-1.0 ebur128level >/dev/null
+      - name: Streams einzeln auf eigenem Runner testen
+        run: cargo test --release --locked --test ${{ matrix.suite }} -- --test-threads=1 --nocapture
+      - name: Last nach Testlauf
+        if: always()
+        run: uptime
