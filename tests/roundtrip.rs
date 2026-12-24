@@ -830,15 +830,25 @@ fn srt_starts(srt: &str) -> Vec<(u64, String)> {
 /// CEA-608-Untertiteln in der Aufnahme überein (Abweichung < 200 ms).
 #[test]
 fn recording_gets_srt_and_vtt_in_sync() {
-    recording_caption_timing(Codec::H264);
+    recording_caption_timing(Codec::H264, false);
 }
 
 #[test]
 fn h265_recording_gets_srt_and_vtt_in_sync() {
-    recording_caption_timing(Codec::H265);
+    recording_caption_timing(Codec::H265, false);
 }
 
-fn recording_caption_timing(codec: Codec) {
+#[test]
+fn interlaced_recording_retains_text_sidecars() {
+    init();
+    if !lz_streamer::caps::element_available("x264enc") {
+        eprintln!("x264enc unavailable: interlaced encoder regression not runnable");
+        return;
+    }
+    recording_caption_timing(Codec::H264, true);
+}
+
+fn recording_caption_timing(codec: Codec, interlaced: bool) {
     use lz_streamer::config::{CaptionMode, CaptionSource};
     init();
     let port = free_port();
@@ -846,6 +856,7 @@ fn recording_caption_timing(codec: Codec) {
     let _ = std::fs::remove_dir_all(&dir);
     let mut cfg = encoder_cfg(port, SrtMode::Listener);
     cfg.video.codec = codec;
+    if interlaced { cfg.video.interlaced = true; cfg.video.fps = 50; }
     cfg.captions.source = CaptionSource::Live;
     cfg.captions.mode = CaptionMode::PopOn;
     cfg.record.enabled = true;
@@ -870,6 +881,9 @@ fn recording_caption_timing(codec: Codec) {
     let side = srt_starts(&srt);
     assert_eq!(side.iter().map(|c| c.1.as_str()).collect::<Vec<_>>(), texts, "{srt}");
     assert_eq!(srt_starts(&vtt), side, "SRT und VTT müssen dieselben Anzeigezeiten und Texte tragen");
+    // Interlaced keeps the legacy text sidecar path; embedded-caption timing
+    // is not validated for this mode, so only verify that sidecars still work.
+    if interlaced { let _ = std::fs::remove_dir_all(&dir); return; }
     // Vergleich mit den 608-Untertiteln, die ffmpeg aus der Aufnahme liest
     let out = std::process::Command::new("ffmpeg")
         .args(["-v", "error", "-f", "lavfi", "-i"])

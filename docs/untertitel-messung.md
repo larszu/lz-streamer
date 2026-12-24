@@ -135,8 +135,8 @@ M="$HOME/Library/Application Support/lz-streamer/modelle/ggml-small.bin"
 
 ## Untertiteldateien zur Aufnahme (U5)
 
-Stand: 23.12.2026 (Kandidat, nicht veröffentlicht). Neben jedem Aufnahme-Segment entstehen `.srt` und `.vtt`, die beim Mitschnitt fortlaufend neu geschrieben werden.
-- **Beginn einer Zeile:** H.264/H.265 werden hinter dem SEI-Inserter am kodierten Bild zurückgelesen (`h264ccextractor`/`h265ccextractor` → `ccconverter` → `cea608tojson`). Damit gehen auch die tatsächlichen Verzögerungen durch `cccombiner`/Encoder ein. Der frühere Rücklesepfad vor dem Inserter lag für spätere Zeilen bis über 200 ms vor der Aufnahme.
+Stand: 24.12.2026 (Kandidat, nicht veröffentlicht). Neben jedem Aufnahme-Segment entstehen `.srt` und `.vtt`, die beim Mitschnitt fortlaufend neu geschrieben werden.
+- **Beginn einer Zeile:** Progressive H.264/H.265 werden hinter dem SEI-Inserter am kodierten Bild zurückgelesen (`h264ccextractor`/`h265ccextractor` → `ccconverter` → `cea608tojson`). Damit gehen auch die tatsächlichen Verzögerungen durch `cccombiner`/Encoder ein. Der frühere Rücklesepfad vor dem Inserter lag für spätere Zeilen bis über 200 ms vor der Aufnahme. Für GStreamer 1.26.11 wird die Bildrate beim Rücklesen explizit gesetzt; ohne sie scheiterte die Aushandlung. AV1 und H.264-Halbbildausgabe behalten den früheren Text-Rücklesepfad; deren eingebettete Untertitelzeit ist nicht abgenommen.
 - **Ende einer Zeile:** wie bisher die eingespeiste Anzeigedauer, spätestens die nächste Zeile. Ein exakter Abgleich der Endzeiten ist noch offen; FFmpeg kann eine andere Lösch- bzw. Restdauer melden.
 - **Bezugspunkt:** der Segmentbeginn (`running-time` aus `splitmuxsink-fragment-opened`).
 
@@ -146,6 +146,8 @@ Messung des Zeilenbeginns mit 25p, drei Pop-on-Zeilen, FFmpeg `movie=…[out0+su
 |---|---|
 | H.264 | −6 / −6 / −6 ms (zwei Durchläufe) |
 | H.265 | −5 / −5 / −5 ms |
+| H.264, offizielles GStreamer-SDK 1.26.11 | −14 / −14 / −14 ms |
+| H.265, offizielles GStreamer-SDK 1.26.11 | −6 / −6 / −6 ms |
 
 Die Regression fordert nun strikt `< 200 ms` für jeden Zeilenbeginn, bei identischen SRT-/VTT-Startzeiten und Texten. Zweite Sprache CC3 und HLS-WebVTT-Segmentzuordnung wurden ebenfalls mit realem lokalem Stream geprüft. Die visuelle VLC-Abnahme und Endzeiten sind damit nicht automatisch belegt. Bei 50p und kurzen Zeilenabständen besteht außerdem die ältere FFmpeg-Auslesebesonderheit (teilweise jede zweite Zeile); dies wird nicht als bestanden behauptet.
 

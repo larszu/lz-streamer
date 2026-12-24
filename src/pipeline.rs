@@ -438,12 +438,13 @@ pub fn encoder_description(cfg: &EncoderConfig, parts: &EncoderParts) -> String 
         d.push(b);
         // Decode the captions from the same encoded pictures that reach the
         // recording/HLS outputs, not the earlier caption-generator timestamps.
-        if !av1 && (cfg.record.enabled || cfg.hls.enabled && !cfg.hls.dir.trim().is_empty()) {
+        if !av1 && !interlaced_output(cfg) && (cfg.record.enabled || cfg.hls.enabled && !cfg.hls.dir.trim().is_empty()) {
+            // GStreamer 1.26.11 needs explicit rate negotiation on the readback branch.
             let extractor = cc_extractor(cfg.video.codec);
             let readback = |suffix: &str, field: u8| format!(
                 "ve. ! queue leaky=downstream max-size-buffers=0 max-size-bytes=0 max-size-time=2000000000 \
-                 ! {extractor} ! ccconverter ! closedcaption/x-cea-608,format=raw,field={field} \
-                 ! cea608tojson name=encjson{suffix} unbuffered=true ! appsink name=enccc{suffix} sync=false async=false"
+                 ! {extractor} ! ccconverter ! closedcaption/x-cea-608,format=raw,field={field},framerate={} \
+                 ! cea608tojson name=encjson{suffix} unbuffered=true ! appsink name=enccc{suffix} sync=false async=false", cfg.video.rate()
             );
             d.push(readback("", 0));
             if cfg.captions.second_active() {
@@ -747,8 +748,9 @@ pub fn caption_branch(cfg: &EncoderConfig) -> Option<String> {
     // die zweite auf CC3 (Feld 2).
     let second = c.second_active();
     let lang = |n: &str, src: &str, pad: &str| {
-        // AV1 hat keinen 608-Inserter; bisherigen Text-Rücklesepfad erhalten.
-        let (tap, side) = if cfg.video.codec == Codec::Av1 && (cfg.record.enabled || cfg.hls.enabled && !cfg.hls.dir.trim().is_empty()) {
+        // AV1 hat keinen 608-Inserter. Halbbilder bleiben bis zur eigenen
+        // Caption-Abnahme ebenfalls beim bisherigen Text-Rücklesepfad.
+        let (tap, side) = if (cfg.video.codec == Codec::Av1 || interlaced_output(cfg)) && (cfg.record.enabled || cfg.hls.enabled && !cfg.hls.dir.trim().is_empty()) {
             (
                 format!("tee name=ccrt{n} ! "),
                 format!(
@@ -941,9 +943,17 @@ mod tests {
         assert!(!encoder_description(&cfg, &parts(&ResolvedInput::Test)).contains("encjson"));
         cfg.record.enabled = true;
         let d = encoder_description(&cfg, &parts(&ResolvedInput::Test));
-        assert!(d.contains("ve. ! queue leaky=downstream") && d.contains("h264ccextractor ! ccconverter ! closedcaption/x-cea-608,format=raw,field=0"), "{d}");
+        assert!(d.contains("ve. ! queue leaky=downstream") && d.contains(&format!("h264ccextractor ! ccconverter ! closedcaption/x-cea-608,format=raw,field=0,framerate={}", cfg.video.rate())), "{d}");
         assert!(!d.contains("tee name=ccrt"), "{d}");
         assert!(d.contains("cea608tojson name=encjson unbuffered=true ! appsink name=enccc"));
+        cfg.video.fps = 60;
+        cfg.video.ntsc = true;
+        let ntsc = encoder_description(&cfg, &parts(&ResolvedInput::Test));
+        assert!(ntsc.contains("field=0,framerate=60000/1001"));
+        cfg.video.interlaced = true;
+        let interlaced = encoder_description(&cfg, &parts(&ResolvedInput::Test));
+        assert!(interlaced.contains("tee name=ccrt"));
+        assert!(!interlaced.contains("h264ccextractor ! ccconverter"));
     }
 
     #[test]
