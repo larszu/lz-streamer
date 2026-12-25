@@ -1,0 +1,74 @@
+name: Stream- und Timingtests
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/stream-tests.yml'
+      - 'Cargo.*'
+      - 'src/**'
+      - 'tests/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  streams:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [channels, roundtrip]
+    runs-on: ubuntu-26.04 # GStreamer 1.28; 1.24 lacks the caption inserters used by this suite
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: GStreamer und Testwerkzeuge
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libpango1.0-dev libcairo2-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgstreamer-plugins-bad1.0-dev gstreamer1.0-tools gstreamer1.0-plugins-{base,good,bad,ugly} gstreamer1.0-libav ffmpeg python3-pil
+      - uses: actions/checkout@v5
+        with:
+          repository: GStreamer/gst-plugins-rs
+          ref: c164a6696fcb0408f72a108e5f35ec25eb047464 # upstream 0.15.4+fixup (Cargo.lock for published crate deps)
+          path: target/gst-rs
+          persist-credentials: false
+      - name: GStreamer Rust plugins
+        run: |
+          # 0.15.4 requires Rust >= 1.92; same stable toolchain as application.
+          cargo build --manifest-path target/gst-rs/Cargo.toml --release --locked -p gst-plugin-fallbackswitch -p gst-plugin-audiofx -p gst-plugin-hlssink3 -p gst-plugin-isobmff -p gst-plugin-closedcaption
+          mkdir -p target/plugins
+          cp target/gst-rs/target/release/libgst{fallbackswitch,rsaudiofx,hlssink3,isobmff,rsclosedcaption}.so target/plugins/
+          echo "GST_PLUGIN_PATH=$PWD/target/plugins" >> "$GITHUB_ENV"
+      - name: Laufzeit und Last protokollieren
+        run: |
+          nproc
+          uptime
+          free -h
+          gst-inspect-1.0 --version
+          gst-inspect-1.0 srtsink >/dev/null
+          for factory in x264enc interlace deinterlace mpegtsmux videorate h264parse; do
+            gst-inspect-1.0 "$factory" >/dev/null || { echo "Missing factory: $factory"; exit 1; }
+          done
+          ffprobe -version
+          gst-inspect-1.0 fallbackswitch >/dev/null
+          gst-inspect-1.0 ebur128level >/dev/null
+          # Fail with the actual missing capability, rather than a misleading
+          # wall-clock timeout or dozens of identical pipeline parse failures.
+          gst-inspect-1.0 h264ccinserter >/dev/null
+          gst-inspect-1.0 h265ccinserter >/dev/null
+          # Decoder always parses embedded captions, even if display is disabled.
+          for factory in tttocea608 cea608tojson cea608overlay jsontovtt cea608mux cccombiner ccconverter h264ccextractor h265ccextractor avdec_h264 avdec_h265 avdec_aac tsdemux ristsrc ristsink dvbsubenc textrender; do
+            gst-inspect-1.0 "$factory" >/dev/null || { echo "Missing factory: $factory"; exit 1; }
+          done
+          gst-inspect-1.0 hlscmafsink >/dev/null
+          gst-inspect-1.0 hlssink3 >/dev/null
+          gst-inspect-1.0 cmafmux >/dev/null
+          gst-inspect-1.0 fallbacksrc > /tmp/lzs-fallbacksrc.txt
+          grep -q "enable-dummy" /tmp/lzs-fallbacksrc.txt
+      - name: Tests kompilieren
+        run: cargo test --release --locked --test ${{ matrix.suite }} --no-run
+      - name: Streams einzeln auf eigenem Runner testen
+        env:
+          LZS_REQUIRE_INTERLACE_TEST: '1'
+        run: cargo test --release --locked --test ${{ matrix.suite }} -- --test-threads=1 --nocapture
+      - name: Last nach Testlauf
+        if: always()
+        run: uptime

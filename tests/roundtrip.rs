@@ -1535,7 +1535,13 @@ fn interlaced_output(order: lz_streamer::config::OutputFieldOrder, want: &str) {
 fn interlaced_file_input_is_deinterlaced() {
     use lz_streamer::config::{FieldOrder, InputKind};
     init();
-    if !lz_streamer::caps::element_available("x264enc") {
+    let missing: Vec<_> = ["x264enc", "interlace", "deinterlace", "mpegtsmux", "videorate", "h264parse"]
+        .into_iter().filter(|name| !lz_streamer::caps::element_available(name)).collect();
+    if !missing.is_empty() {
+        assert!(std::env::var_os("LZS_REQUIRE_INTERLACE_TEST").is_none(), "Pflicht-Test: fehlende GStreamer-Fabriken: {missing:?}");
+        // Die kommerzielle App enthält absichtlich kein GPL-x264. Dort ist
+        // dieser SDK-Test nicht ausführbar und darf nicht als Abnahme zählen.
+        eprintln!("ÜBERSPRUNGEN – Halbbild-SDK-Test nicht ausgeführt: fehlende GStreamer-Fabriken {missing:?}");
         return;
     }
     let port = free_port();
@@ -1551,8 +1557,9 @@ fn interlaced_file_input_is_deinterlaced() {
     .unwrap();
     use gstreamer::prelude::*;
     maker.set_state(gstreamer::State::Playing).unwrap();
-    let _ = maker.bus().unwrap().timed_pop_filtered(gstreamer::ClockTime::from_seconds(20), &[gstreamer::MessageType::Eos, gstreamer::MessageType::Error]);
+    let message = maker.bus().unwrap().timed_pop_filtered(gstreamer::ClockTime::from_seconds(20), &[gstreamer::MessageType::Eos, gstreamer::MessageType::Error]);
     maker.set_state(gstreamer::State::Null).unwrap();
+    assert!(matches!(message.as_ref().map(|m| m.view()), Some(gstreamer::MessageView::Eos(..))), "Erstellen der BFF-Testquelle nicht abgeschlossen: {message:?}");
     let mut cfg = encoder_cfg(port, SrtMode::Listener);
     cfg.input.kind = InputKind::File;
     cfg.input.file = src.to_string_lossy().to_string();
@@ -1578,13 +1585,27 @@ fn interlaced_file_input_is_deinterlaced() {
     }
     enc.stop();
     assert!(deint_caps.contains("interlace-mode=(string)interleaved") && deint_caps.contains("field-order=(string)bottom-field-first"), "{deint_caps}");
+    let rec = rec.expect("Halbbild-Test: keine Aufnahme");
     let out = std::process::Command::new("ffprobe")
-        .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=field_order,r_frame_rate", "-of", "default=nw=1"])
-        .arg(rec.unwrap())
-        .output()
-        .unwrap();
-    let info = String::from_utf8_lossy(&out.stdout);
-    assert!(info.contains("field_order=progressive") && info.contains("r_frame_rate=50/1"), "{info}");
+        .args(["-v", "error", "-select_streams", "v:0", "-show_frames", "-show_entries",
+            "stream=field_order,r_frame_rate,avg_frame_rate,time_base:frame=best_effort_timestamp,interlaced_frame", "-of", "json"])
+        .arg(&rec).output().expect("ffprobe");
+    assert!(out.status.success(), "ffprobe: {}", String::from_utf8_lossy(&out.stderr));
+    let probe: serde_json::Value = serde_json::from_slice(&out.stdout).expect("ffprobe JSON");
+    let stream = &probe["streams"][0];
+    let frames = probe["frames"].as_array().expect("ffprobe: keine Frames");
+    let pts: Vec<i64> = frames.iter().map(|f| f["best_effort_timestamp"].as_i64().expect("Frame ohne PTS")).collect();
+    let mut deltas = std::collections::BTreeMap::<i64, usize>::new();
+    for w in pts.windows(2) { *deltas.entry(w[1]-w[0]).or_default() += 1; }
+    // FFmpeg dokumentiert r_frame_rate als geschätzte Zeitstempelbasis, nicht
+    // als gemessenen Bilddurchsatz. Linux meldete 250/1; erst mit echten PTS
+    // lässt sich das von einer falschen ausgegebenen Bildrate unterscheiden.
+    eprintln!("BFF-Eingang: {deint_caps}; Ausgabe: {stream}; {} Frames; PTS {pts:?}; Intervalle (Ticks): {deltas:?}", frames.len());
+    assert!(pts.len() >= 2 && pts.windows(2).all(|w| w[1] > w[0]), "fehlende/nicht monotone Video-PTS: {pts:?}");
+    assert!(frames.iter().all(|f| f["interlaced_frame"].as_i64() == Some(0)), "Ausgabe enthält Halbbilder");
+    // Die bisherige 50p-Abnahme bleibt unverändert; die Diagnose darf sie
+    // nicht ersetzen, bevor der Linux-Lauf tatsächlich ausgewertet wurde.
+    assert!(stream["field_order"] == "progressive" && stream["r_frame_rate"] == "50/1", "{stream}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
