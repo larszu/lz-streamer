@@ -454,7 +454,7 @@ fn sync_subtitle_files(cc: &CaptionCounter, rec: &str, start: u64, written: &mut
     }
 }
 
-/// Encoder mit Aufnahme: den erzeugten 608-Strom zurücklesen. Jede sichtbare
+/// Encoder mit Aufnahme: den eingebetteten 608-Strom zurücklesen. Jede sichtbare
 /// Zeile wird mit ihrer Anzeigezeit (Laufzeit) für die Untertiteldateien gemerkt,
 /// ein Löschen beendet die Zeile.
 fn hook_recording_cues(pipeline: &gst::Pipeline, cc: &Arc<CaptionCounter>, suffix: &str) {

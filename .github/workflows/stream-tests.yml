@@ -44,7 +44,10 @@ jobs:
           free -h
           gst-inspect-1.0 --version
           gst-inspect-1.0 srtsink >/dev/null
-          gst-inspect-1.0 x264enc >/dev/null
+          for factory in x264enc interlace deinterlace mpegtsmux videorate h264parse; do
+            gst-inspect-1.0 "$factory" >/dev/null || { echo "Missing factory: $factory"; exit 1; }
+          done
+          ffprobe -version
           gst-inspect-1.0 fallbackswitch >/dev/null
           gst-inspect-1.0 ebur128level >/dev/null
           # Fail with the actual missing capability, rather than a misleading
@@ -63,6 +66,8 @@ jobs:
       - name: Tests kompilieren
         run: cargo test --release --locked --test ${{ matrix.suite }} --no-run
       - name: Streams einzeln auf eigenem Runner testen
+        env:
+          LZS_REQUIRE_INTERLACE_TEST: '1'
         run: cargo test --release --locked --test ${{ matrix.suite }} -- --test-threads=1 --nocapture
       - name: Last nach Testlauf
         if: always()
