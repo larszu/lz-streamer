@@ -1,6 +1,8 @@
 # LZ Streamer | Live streaming software, SRT encoder and decoder
 
-[Product website](https://streamer.zumpelars.de/en/) · [Deutsch](README.de.md) · [Download](#installation) · [Quick start](#quick-start) · [YouTube setup](#live-streaming) · [Performance tests](#performance-and-validation) · [Contact](#project-and-support)
+[Product page](https://streamer.zumpelars.de/en/) · [Downloads](https://streamer.zumpelars.de/en/#product-status) · Currently free. A Pro edition is planned.
+
+[Deutsch](README.de.md) · [Download](#installation) · [Quick start](#quick-start) · [YouTube setup](#live-streaming) · [Performance tests](#performance-and-validation) · [Contact](#project-and-support)
 
 **LZ Streamer** is desktop software for macOS, Windows and Linux by [Lars Zumpe Medienproduktion](https://zumpelars.de/). Take a program feed from a camera, switcher or IP source, check it in your browser and send it to YouTube Live or a remote production site. The encoder runs on your computer.
 
@@ -12,22 +14,22 @@
 
 ## Installation
 
-**Version 0.8.3** · [Beta status](https://streamer.zumpelars.de/en/#product-status) · [All packages and release notes](https://github.com/larszu/lz-streamer/releases/tag/v0.8.3) · [SHA-256 checksums](https://github.com/larszu/lz-streamer/releases/download/v0.8.3/SHA256SUMS)
+**Version 0.8.4** · [Desktop downloads](https://streamer.zumpelars.de/en/#product-status) · [All packages and release notes](https://github.com/larszu/lz-streamer/releases/tag/v0.8.4) · [SHA-256 checksums](https://github.com/larszu/lz-streamer/releases/download/v0.8.4/SHA256SUMS)
 
 Upgrading from 0.6.1 or earlier? Stop streams and recordings and [back up your settings](#security-and-operational-notes) first. Opening a legacy configuration migrates it to an encrypted format that older versions cannot read.
 
 | Operating system | Package | Installation |
 | --- | --- | --- |
-| macOS (Apple silicon) | [Download DMG](https://github.com/larszu/lz-streamer/releases/download/v0.8.3/lz-streamer-0.8.3-macos-arm64.dmg) | Drag “LZ Streamer” to Applications. |
-| Windows 10/11 (x64) | [Download setup EXE](https://github.com/larszu/lz-streamer/releases/download/v0.8.3/lz-streamer-0.8.3-windows-x64-setup.exe) | Double-click; no administrator rights needed. |
-| Ubuntu 24.04 (amd64) | [Download DEB](https://github.com/larszu/lz-streamer/releases/download/v0.8.3/lz-streamer-0.8.3-linux-amd64.deb) | Double-click (App Center) or install with apt |
+| macOS (Apple silicon) | [Download DMG](https://github.com/larszu/lz-streamer/releases/download/v0.8.4/lz-streamer-0.8.4-macos-arm64.dmg) | Drag “LZ Streamer” to Applications. |
+| Windows 10/11 (x64) | [Download setup EXE](https://github.com/larszu/lz-streamer/releases/download/v0.8.4/lz-streamer-0.8.4-windows-x64-setup.exe) | Double-click; no administrator rights needed. |
+| Ubuntu 24.04 (amd64) | [Download DEB](https://github.com/larszu/lz-streamer/releases/download/v0.8.4/lz-streamer-0.8.4-linux-amd64.deb) | Double-click (App Center) or install with apt |
 
 The macOS and Windows installers include GStreamer; nothing has to be installed first. The macOS app is signed and notarized by Apple. The Windows installer is unsigned, so SmartScreen asks once (More info → Run anyway). [What the installers contain](docs/installer.md).
 
 For Ubuntu, use the actual filename of the downloaded package:
 
 ```bash
-sudo apt install ./lz-streamer-0.8.3-linux-amd64.deb
+sudo apt install ./lz-streamer-0.8.4-linux-amd64.deb
 ```
 
 The interface opens in the default browser. Streaming continues after you close the browser. The macOS menu bar or terminal Ctrl+C can stop the service. Step-by-step instructions with screenshots: [user guide](docs/handbuch/handbook.en.md).
