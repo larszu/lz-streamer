@@ -1,11 +1,13 @@
 - SRT-zu-Multicast-Gateway ohne Neukodierung: Netzeingang auf Durchreichen stellen, einen UDP-Ausgang mit Multicast-Adresse und Netzwerkkarte anlegen. Das Verbindungslog (Reconnect-Zähler, RTT, Bitrate, Zustandswechsel) steht im Kanalstatus unter `connlog`, die TR-101-290-Prüfung (Priorität 1 und 2) im selben Status.
 # LZ Streamer | Livestream-Software und SRT-Encoder für Mac, Windows und Linux
 
-[Produktseite](https://streamer.zumpelars.de/) · [English](README.md) · [Download](#download-und-installation) · [YouTube einrichten](#wie-starte-ich-einen-youtube-livestream) · [Latenz](#wie-gering-ist-die-latenz) · [Preis und Kontakt](#was-kostet-lz-streamer)
+[Produktseite](https://streamer.zumpelars.de/) · [Downloads](https://streamer.zumpelars.de/#product-status) · Derzeit kostenlos. Eine Pro-Version ist geplant.
+
+[English](README.md) · [Download](#download-und-installation) · [YouTube einrichten](#wie-starte-ich-einen-youtube-livestream) · [Latenz](#wie-gering-ist-die-latenz) · [Preis und Kontakt](#was-kostet-lz-streamer)
 
 **LZ Streamer** ist eine Streaming-Software von [Lars Zumpe Medienproduktion](https://zumpelars.de/). Sie nimmt das Bild einer Kamera oder eines Bildmischers entgegen, zeigt es vor Sendebeginn im Browser und überträgt es an eine Streaming-Plattform oder einen zweiten Standort. Der Rechner vor Ort übernimmt die Kodierung. Als SRT-Decoder kann LZ Streamer das Signal am Ziel wiedergeben.
 
-[Interesse anmelden](https://streamer.zumpelars.de/#kontakt) · [Beta-Status](https://streamer.zumpelars.de/#product-status) · [Version 0.7.0 vom 14. Dezember 2026](https://github.com/larszu/lz-streamer/releases/tag/v0.7.0)
+[Interesse anmelden](https://streamer.zumpelars.de/#kontakt) · [Desktop-Downloads](https://streamer.zumpelars.de/#product-status) · [Release-Hinweise](https://github.com/larszu/lz-streamer/releases/latest)
 
 ## Für welche Produktionen eignet sich LZ Streamer?
 
@@ -25,15 +27,15 @@
 
 | System | Installer | Installation |
 | --- | --- | --- |
-| macOS mit Apple-Chip | [DMG laden](https://github.com/larszu/lz-streamer/releases/download/v0.8.3/lz-streamer-0.8.3-macos-arm64.dmg) | DMG öffnen, „LZ Streamer“ auf „Programme“ ziehen. |
-| Windows 10/11 x64 | [Setup laden](https://github.com/larszu/lz-streamer/releases/download/v0.8.3/lz-streamer-0.8.3-windows-x64-setup.exe) | Doppelklick, ohne Administratorrechte. Legt Startmenü- und Desktop-Verknüpfung an. |
-| Ubuntu 24.04 amd64 | [Debian-Paket laden](https://github.com/larszu/lz-streamer/releases/download/v0.8.3/lz-streamer-0.8.3-linux-amd64.deb) | Doppelklick öffnet das App-Zentrum, oder `sudo apt install ./lz-streamer-0.8.3-linux-amd64.deb`. |
+| macOS mit Apple-Chip | [DMG laden](https://github.com/larszu/lz-streamer/releases/download/v0.8.4/lz-streamer-0.8.4-macos-arm64.dmg) | DMG öffnen, „LZ Streamer“ auf „Programme“ ziehen. |
+| Windows 10/11 x64 | [Setup laden](https://github.com/larszu/lz-streamer/releases/download/v0.8.4/lz-streamer-0.8.4-windows-x64-setup.exe) | Doppelklick, ohne Administratorrechte. Legt Startmenü- und Desktop-Verknüpfung an. |
+| Ubuntu 24.04 amd64 | [Debian-Paket laden](https://github.com/larszu/lz-streamer/releases/download/v0.8.4/lz-streamer-0.8.4-linux-amd64.deb) | Doppelklick öffnet das App-Zentrum, oder `sudo apt install ./lz-streamer-0.8.4-linux-amd64.deb`. |
 
 GStreamer ist in den Installern für macOS und Windows enthalten, vorher muss nichts installiert werden. Unter Linux holt das Paket GStreamer aus Ubuntu.
 
 **Erster Start:** Die Mac-App ist signiert und von Apple notarisiert, sie öffnet mit normalem Doppelklick. **Unter Windows** zeigt SmartScreen beim unsignierten Setup „Der Computer wurde durch Windows geschützt“: „Weitere Informationen“ → „Trotzdem ausführen“. Das ist nur einmal nötig.
 
-[Bedienungsanleitung mit Bildern](docs/handbuch/README.md) · [SHA-256-Prüfsummen](https://github.com/larszu/lz-streamer/releases/download/v0.8.3/SHA256SUMS) · [Änderungen in 0.8.3](packaging/RELEASE.md) · [Was im Installer steckt](docs/installer.md) · [Technisches Handbuch auf Englisch](README.md#overview)
+[Bedienungsanleitung mit Bildern](docs/handbuch/README.md) · [SHA-256-Prüfsummen](https://github.com/larszu/lz-streamer/releases/download/v0.8.4/SHA256SUMS) · [Änderungen in 0.8.4](packaging/RELEASE.md) · [Was im Installer steckt](docs/installer.md) · [Technisches Handbuch auf Englisch](README.md#overview)
 
 **Vor einem Update** laufende Übertragungen und Aufnahmen beenden und die Konfiguration geschützt sichern. Version 0.7.0 verschlüsselt ältere Einstellungen beim Öffnen. Ältere Versionen können diese Dateien anschließend nicht mehr lesen. Die zugehörige Datei `.lz-master-key` geschützt mitsichern. Wer auf Konfiguration und Schlüssel zugreifen kann, kann die Daten entschlüsseln. [Details zur Schlüsselverwaltung](README.md#security-and-operational-notes)
 
